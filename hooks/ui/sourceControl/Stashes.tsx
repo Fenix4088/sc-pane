@@ -1,7 +1,8 @@
-// STASHES with Apply, Pop and Drop per row; Drop asks first, in the pane's question card (FR-STA-3).
+// STASHES, two lines per stash, with Apply, Pop and Drop per row; Drop asks first, in the pane's question card (FR-STA-3).
 import type { Stash } from '../../../types'
 import { LIST_LIMIT } from '../../constants'
 import type { Kit, OnPress } from '../../types'
+import { plainOnTerminal } from '../../helpers/view'
 import { HoverActions } from '../common'
 import { SectionHeader } from './SectionHeader'
 
@@ -34,26 +35,24 @@ export function Stashes(props: Props) {
   )
 }
 
+// Two lines, as the design draws a stash: its message, then its ref and age; Apply, Pop and Drop on hover.
 function StashRow(props: Props & { stash: Stash }) {
   const { Box, Text, Button } = props.kit
   const { stash: one, actions } = props
 
   return (
     <Box key={`stash:${one.index}`} flexDirection="row" gap="sm" alignItems="center" paddingLeft={2}>
-      <Text mono size="footnote" dimColor>
-        {one.ref}
-      </Text>
-      <Box flexGrow={1} flexShrink={1}>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         <Text wrap="truncate-end">{one.message}</Text>
+        <Text size="footnote" dimColor wrap="truncate-end">
+          <Text mono>{one.ref}</Text> · {one.when}
+        </Text>
       </Box>
       <HoverActions kit={props.kit}>
-        <Button key={`stash-apply:${one.index}`} label="Apply" plain dimColor onPress={actions.apply(one)} />
-        <Button key={`stash-pop:${one.index}`} label="Pop" plain dimColor onPress={actions.pop(one)} />
-        <Button key={`stash-drop:${one.index}`} label="Drop" plain dimColor onPress={actions.askDrop(one)} />
+        <Button key={`stash-apply:${one.index}`} label="Apply" plain={plainOnTerminal(props.kit)} onPress={actions.apply(one)} />
+        <Button key={`stash-pop:${one.index}`} label="Pop" plain={plainOnTerminal(props.kit)} onPress={actions.pop(one)} />
+        <Button key={`stash-drop:${one.index}`} label="Drop" plain={plainOnTerminal(props.kit)} onPress={actions.askDrop(one)} />
       </HoverActions>
-      <Text size="footnote" dimColor wrap="truncate-end">
-        {one.branch ? `on ${one.branch} · ${one.when}` : one.when}
-      </Text>
     </Box>
   )
 }

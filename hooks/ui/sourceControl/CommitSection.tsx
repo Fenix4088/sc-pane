@@ -1,9 +1,9 @@
-// The message box with ✦ and the subject count, then the commit split button and its menu
+// COMMIT MESSAGE with Generate beside it, the message box, then the commit split button and its menu
 // (FR-MSG-1, FR-MSG-2, FR-COM-1 to 5).
 import type { Draft, Repo } from '../../../types'
-import { GENERATING, NOTHING_TO_COMMIT, SUBJECT_LIMIT } from '../../constants'
-import { messageText } from '../../helpers/text'
-import { rewriteBlock } from '../../helpers/view'
+import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT, SUBJECT_LIMIT } from '../../constants'
+import { messageText, plural } from '../../helpers/text'
+import { rewriteBlock, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
 import { MenuCard, MenuGroup, MenuItem } from '../common'
 
@@ -14,10 +14,8 @@ export type CommitActions = {
   generate: OnPress
   commit: OnPress
   toggleMenu: OnPress
-  commitStaged: OnPress
   commitAll: OnPress
   commitAndPush: OnPress
-  commitAndSync: OnPress
   amend: OnPress
   askUndo: OnPress
   // Explains why a dimmed command cannot run (FR-COM-2, FR-MENU-3).
@@ -34,10 +32,11 @@ type Props = {
 }
 
 export function CommitSection(props: Props) {
-  const { Box } = props.kit
+  const { Box, Text } = props.kit
 
   return (
     <Box flexDirection="column" gap="sm">
+      <MessageHeader {...props} />
       <MessageBox {...props} />
       <CommitButton {...props} />
       {props.isMenuOpen && <CommitMenu {...props} />}
@@ -45,10 +44,33 @@ export function CommitSection(props: Props) {
   )
 }
 
-function MessageBox(props: Props) {
-  const { Box, Text, Button, Input } = props.kit
-  const { draft, actions } = props
+// COMMIT MESSAGE with ✦ Generate right beside it, above the box, as the design sets them (FR-MSG-1, FR-MSG-2).
+function MessageHeader(props: Props) {
+  const { Box, Text, Button } = props.kit
+  const { kit, actions } = props
   const hasChanges = props.repo.staged.length + props.repo.unstaged.length > 0
+
+  return (
+    <Box flexDirection="row" gap="sm" alignItems="center">
+      <Text size="caption" weight="semibold" dimColor>
+        COMMIT MESSAGE
+      </Text>
+      <Button
+        key="generate"
+        label="✦ Generate"
+        hotkey={shortcut(kit, 'g')}
+        dimColor={!hasChanges}
+        onPress={hasChanges ? actions.generate : actions.tell('No changes to describe.')}
+      />
+    </Box>
+  )
+}
+
+// The box holds the whole message, subject first. Under it, only when there is something to say: Generate's
+// progress, or the subject's length once it passes the limit.
+function MessageBox(props: Props) {
+  const { Box, Text, Input } = props.kit
+  const { draft, actions } = props
   const length = draft.subject.length
 
   return (
@@ -56,8 +78,8 @@ function MessageBox(props: Props) {
       {Input ? (
         <Input
           key="message"
-          rows={3}
-          placeholder="Message (Enter to commit)"
+          rows={6}
+          placeholder={MESSAGE_PLACEHOLDER}
           value={messageText(draft)}
           submitLabel="commit"
           onInput={actions.editMessage}
@@ -66,82 +88,68 @@ function MessageBox(props: Props) {
       ) : (
         <Text>{messageText(draft) || 'No message yet.'}</Text>
       )}
-      <Box flexDirection="row" gap="sm" alignItems="center" justifyContent="space-between">
-        {props.isGenerating ? (
-          <Text size="footnote" color="suggestion">
-            {GENERATING}
-          </Text>
-        ) : (
-          <Text> </Text>
-        )}
-        <Box flexDirection="row" gap="sm" alignItems="center">
-          <Text size="caption" tabular color={length > SUBJECT_LIMIT ? 'warning' : undefined} dimColor={length <= SUBJECT_LIMIT}>
-            {`${length}/${SUBJECT_LIMIT}`}
-          </Text>
-          <Button
-            key="generate"
-            label="✦"
-            plain
-            hotkey="g"
-            dimColor={!hasChanges}
-            onPress={hasChanges ? actions.generate : actions.tell('No changes to describe.')}
-          />
-        </Box>
-      </Box>
+      {props.isGenerating ? (
+        <Text size="footnote" color="suggestion">
+          {GENERATING}
+        </Text>
+      ) : length > SUBJECT_LIMIT ? (
+        <Text size="footnote" tabular color="warning">
+          {`Subject ${length}/${SUBJECT_LIMIT}`}
+        </Text>
+      ) : null}
     </Box>
   )
 }
 
-// Commit staged (n), Commit all (n), or a dimmed Nothing to commit; ▾ opens the commit menu.
+// What the commit button says: the staged count, every change when nothing is staged, or Commit all, dimmed, on a
+// clean tree (FR-COM-1, FR-COM-2).
+export function commitLabel(repo: Repo): string {
+  const total = repo.staged.length + repo.unstaged.length
+  if (total === 0) return 'Commit all'
+  if (repo.staged.length > 0) return `Commit ${repo.staged.length} staged`
+
+  return `Commit all ${plural(total, 'change')}`
+}
+
+// The commit button and ▾ side by side: the main button always, dimmed on a clean tree; ▾ a grey one.
 function CommitButton(props: Props) {
   const { Box, Button } = props.kit
   const { repo, actions } = props
-  const total = repo.staged.length + repo.unstaged.length
-  const label =
-    total === 0
-      ? '✓ Nothing to commit'
-      : repo.staged.length > 0
-        ? `✓ Commit staged (${repo.staged.length})`
-        : `✓ Commit all (${total})`
+  const hasChanges = repo.staged.length + repo.unstaged.length > 0
 
   return (
-    <Box flexDirection="row" gap="xs">
-      <Box flexGrow={1}>
-        <Button
-          key="commit"
-          label={label}
-          variant="primary"
-          hotkey="c"
-          dimColor={total === 0}
-          onPress={total === 0 ? actions.tell(NOTHING_TO_COMMIT) : actions.commit}
-        />
-      </Box>
-      <Button key="commit-menu" label="▾" variant="primary" onPress={actions.toggleMenu} />
+    <Box flexDirection="row" alignItems="center">
+      <Button
+        key="commit"
+        label={commitLabel(repo)}
+        variant="primary"
+        hotkey="c"
+        dimColor={!hasChanges}
+        onPress={hasChanges ? actions.commit : actions.tell(NOTHING_TO_COMMIT)}
+      />
+      <Button key="commit-menu" label="▾" onPress={actions.toggleMenu} />
     </Box>
   )
 }
 
+// One list, as the design orders it: commit everything, commit and push, amend, and undo (FR-COM-4, FR-COM-5).
 function CommitMenu(props: Props) {
   const { kit, repo, actions } = props
-  const hasChanges = repo.staged.length + repo.unstaged.length > 0
+  const total = repo.staged.length + repo.unstaged.length
   const blocked = rewriteBlock(repo)
-  const unlessClean = (press: OnPress) => (hasChanges ? press : actions.tell(NOTHING_TO_COMMIT))
+  const unlessClean = (press: OnPress) => (total > 0 ? press : actions.tell(NOTHING_TO_COMMIT))
 
   return (
     <MenuCard kit={kit} isWide>
       <MenuGroup kit={kit}>
         <MenuItem
           kit={kit}
-          id="commit-staged"
-          label="Commit staged"
-          isBlocked={repo.staged.length === 0}
-          onPress={repo.staged.length > 0 ? actions.commitStaged : actions.tell('Nothing is staged.')}
+          id="commit-all"
+          label={total > 0 ? `Commit all ${plural(total, 'change')}` : 'Commit all'}
+          isBlocked={total === 0}
+          onPress={unlessClean(actions.commitAll)}
         />
-        <MenuItem kit={kit} id="commit-all" label="Commit all" isBlocked={!hasChanges} onPress={unlessClean(actions.commitAll)} />
-        <MenuItem kit={kit} id="commit-push" label="Commit & push" isBlocked={!hasChanges} onPress={unlessClean(actions.commitAndPush)} />
-        <MenuItem kit={kit} id="commit-sync" label="Commit & sync" isBlocked={!hasChanges} onPress={unlessClean(actions.commitAndSync)} />
-      </MenuGroup>
-      <MenuGroup kit={kit}>
+        <MenuItem kit={kit} id="commit-push" label="Commit and push" isBlocked={total === 0} onPress={unlessClean(actions.commitAndPush)} />
         <MenuItem
           kit={kit}
           id="commit-amend"

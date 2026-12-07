@@ -2,6 +2,12 @@
 
 A Claude Code function-hooks plugin that adds a VS Code-style Source Control pane and a Git Graph pane. `hooks/register.tsx` only wires the hooks; state lives in `hooks/store.ts`, git operations in `hooks/actions/`, pure helpers in `hooks/helpers/` and the panes in `hooks/ui/` (see the file table in the requirements, section 3.1).
 
+## Design
+
+The visual reference for the Source Control tab is the **Source Control Panel Redesign** canvas: https://claude.ai/artifact/GH9Fptjpu6J51ewirXickC (dark, 360 px boards: before, clean working tree, changes to commit, ahead/behind remote). Read it with the claude-artifacts tools (`list_files`, then `read_file` on `project/*.dc.html`) before changing layout, order or copy. It supersedes the older **sc-pane redesign** canvas (https://claude.ai/artifact/NGyYR37bSy2xFhF7e7NBvY) for the Source Control tab; that canvas still holds the only Graph board.
+
+What the engine can and cannot draw, for designers, is kept in the **Claude Code plugin UI (sc-pane)** design system (https://claude.ai/artifact/DYY3BVaUYnLJHNN3YGMWcu), linked to the canvas, and in the doc **Source Control pane: engine limits for the design** (https://claude.ai/artifact/SVMyQ7Cx4CgVSvLRiKNFhF). Update both when the plugin learns to draw something new or a limit turns out wrong. Engine docs: https://code.claude.com/docs/en/plugins/mods/interface (elements per app) and https://code.claude.com/docs/en/plugins/mods/reference (limits); element props are only in the generated `.claude-plugin/types/claude-code/index.d.ts`.
+
 ## Requirements
 
 The requirements and current-state spec is `.claude/REQUIREMENTS.md` (imported below). Read it before changing behaviour; it holds the business rules (BR-*), functional requirements (FR-*), engine constraints (NFR-*), test list and open items (OPEN-*).

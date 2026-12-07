@@ -2,7 +2,7 @@
 // they get data, the element kit and ready-made handlers from the container that draws them.
 import type { Notice, PaneUi } from '../../types'
 import { TINT, TONE } from '../constants'
-import { svg } from '../helpers/view'
+import { plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
 export type TabActions = { showChanges: OnPress; showGraph: OnPress }
@@ -37,7 +37,7 @@ function Tab(props: { kit: Kit; id: string; label: string; isCurrent: boolean; o
 }
 
 // The status line: the running action in the accent colour, else the last result with ✕ to dismiss it.
-// Results are green, refusals and failures amber, as the design draws them (FR-PANE-5).
+// A result is a green ✓ and the message dimmed; a refusal or failure is the message in amber (FR-PANE-5).
 export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | null; onDismiss: OnPress }) {
   const { Box, Text, Button } = props.kit
   if (props.busy) {
@@ -49,19 +49,26 @@ export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | n
   }
   if (!props.notice) return null
 
+  const isOk = props.notice.kind === 'ok'
+
   return (
     <Box flexDirection="row" gap="sm" alignItems="flex-start">
+      {isOk && (
+        <Text size="footnote" color="success">
+          ✓
+        </Text>
+      )}
       <Box flexGrow={1} flexShrink={1}>
-        <Text size="footnote" color={props.notice.kind === 'ok' ? 'success' : 'warning'}>
+        <Text size="footnote" color={isOk ? undefined : 'warning'} dimColor={isOk}>
           {props.notice.text}
         </Text>
       </Box>
-      <Button key="dismiss" label="✕" plain dimColor onPress={props.onDismiss} />
+      <Button key="dismiss" label="✕" plain={plainOnTerminal(props.kit)} onPress={props.onDismiss} />
     </Box>
   )
 }
 
-// A question in an amber card, Cancel then the action, both on the right (BR-1).
+// A question in an amber-bordered card, the words in the text colour, Cancel then the action on the right (BR-1).
 export function ConfirmCard(props: {
   kit: Kit
   text: string
@@ -75,7 +82,7 @@ export function ConfirmCard(props: {
 
   return (
     <Box flexDirection="column" gap="sm" borderStyle="round" borderColor="warning" paddingX={1}>
-      <Text color="warning">{props.text}</Text>
+      <Text>{props.text}</Text>
       <Box flexDirection="row" gap="sm" justifyContent="flex-end">
         <Button key={props.cancelKey} label="Cancel" onPress={props.onCancel} />
         <Button key={props.confirmKey} label={props.confirmLabel} variant="primary" onPress={props.onConfirm} />
@@ -118,7 +125,7 @@ export function MenuItem(props: { kit: Kit; id: string; label: string; hotkey?: 
       key={props.id}
       label={props.label}
       plain
-      hotkey={props.hotkey}
+      hotkey={props.hotkey ? shortcut(props.kit, props.hotkey) : undefined}
       dimColor={props.isBlocked === true}
       onPress={props.onPress}
     />

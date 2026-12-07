@@ -51,7 +51,8 @@ export const ICON = {
 
 // Grounds for the current tab, count pills, hash chips and the open commit, desktop only: translucent, so they
 // sit on light and dark themes alike. The terminal draws those parts without a ground.
-export const TINT = { neutral: '#8A8A8A33', selected: '#5AA2FF1F' }
+// `hover` lights a file row under the pointer.
+export const TINT = { neutral: '#8A8A8A33', selected: '#5AA2FF1F', hover: '#8A8A8A1F' }
 // The text on a filled ref pill, dark on every lane tone.
 export const ON_TONE = '#141414'
 
@@ -84,6 +85,11 @@ export const GLYPHS: Record<string, string> = {
 export const SUBJECT_CHARS = 60
 // The subject length the message box counts towards, as git's own tools suggest.
 export const SUBJECT_LIMIT = 72
+
+// The message box's placeholder and the commit section's label, as the design words them.
+export const MESSAGE_PLACEHOLDER = 'Describe your changes'
+export const CLEAN_TITLE = 'Working tree clean'
+export const CLEAN_TEXT = 'Nothing to commit. Edits you make will show up here.'
 
 // The busy label of Generate, drawn under the message box instead of in the status line.
 export const GENERATING = 'Writing a message from your diff…'

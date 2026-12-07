@@ -1,6 +1,6 @@
-// The ⋯ menu: remote and stash commands and Branches…, the branch commands under it, and the inline form
-// a command opens (FR-MENU-*).
-import type { MoreMenu as MoreGroup, Prompt, Repo } from '../../../types'
+// The ⋯ menu: remote and stash commands, Branches…, and the list or tree view; the branch commands under
+// Branches…; and the inline form a command opens (FR-MENU-*).
+import type { MoreMenu as MoreGroup, PaneUi, Prompt, Repo } from '../../../types'
 import { PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
 import { branchOptions, defaultBase, pickerOptions } from '../../helpers/branches'
 import type { BranchOption, Kit, OnPress, StashMode } from '../../types'
@@ -21,9 +21,18 @@ export type MoreActions = {
   editText: (value: string) => void
   submit: (prompt: Prompt) => void
   closePrompt: OnPress
+  // Shows the changes as a folder tree or as a list (FR-CHG-7).
+  toggleView: OnPress
 }
 
-type Props = { kit: Kit; repo: Repo; group: MoreGroup | null; prompt: Prompt | null; actions: MoreActions }
+type Props = {
+  kit: Kit
+  repo: Repo
+  group: MoreGroup | null
+  prompt: Prompt | null
+  view: PaneUi['view']
+  actions: MoreActions
+}
 
 // The branch lists the commands and forms pick from.
 type Choices = { all: BranchOption[]; others: BranchOption[]; otherLocal: BranchOption[]; base: string }
@@ -100,6 +109,14 @@ function MainCommands(props: Props) {
       </MenuGroup>
       <MenuGroup kit={kit}>
         <MenuItem kit={kit} id="more-branch" label="Branches…" onPress={actions.open('branch')} />
+      </MenuGroup>
+      <MenuGroup kit={kit}>
+        <MenuItem
+          kit={kit}
+          id="view"
+          label={props.view === 'tree' ? 'View as list' : 'View as tree'}
+          onPress={actions.toggleView}
+        />
       </MenuGroup>
     </MenuCard>
   )

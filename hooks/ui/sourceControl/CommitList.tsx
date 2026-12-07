@@ -1,5 +1,7 @@
-// INCOMING and OUTGOING commits while the branch is ahead or behind (FR-CHG-6).
+// INCOMING and OUTGOING commits while the branch is ahead or behind, each on two lines: the subject, then the
+// hash, author and a short age (FR-CHG-6). Incoming arrows are blue, outgoing ones dimmed.
 import type { Commit } from '../../../types'
+import { shortAge } from '../../helpers/text'
 import type { Kit, OnPress } from '../../types'
 import { SectionHeader } from './SectionHeader'
 
@@ -24,16 +26,25 @@ export function CommitList(props: Props) {
       <SectionHeader kit={props.kit} id={id} title={props.title} count={props.count} isOpen={props.isOpen} onToggle={props.onToggle} />
       {props.isOpen &&
         commits.map(one => (
-          <Box key={`${id}:${one.hash}`} flexDirection="row" gap="sm" alignItems="center" paddingLeft={2}>
-            <Text color={direction === 'in' ? 'suggestion' : 'warning'}>{direction === 'in' ? '↓' : '↑'}</Text>
-            <Box flexGrow={1} flexShrink={1}>
-              <Text wrap="truncate-end">{one.subject}</Text>
-            </Box>
-            <Text size="footnote" dimColor wrap="truncate-end">
-              <Text mono>{one.hash}</Text> · {one.author} · {one.when}
+          <Box key={`${id}:${one.hash}`} flexDirection="row" gap="sm" alignItems="flex-start" paddingLeft={2}>
+            <Text color={direction === 'in' ? 'suggestion' : undefined} dimColor={direction === 'out'}>
+              {direction === 'in' ? '↓' : '↑'}
             </Text>
+            <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+              <Text wrap="truncate-end">{one.subject}</Text>
+              <Text size="footnote" dimColor wrap="truncate-end">
+                <Text mono>{one.hash}</Text> · {one.author} · {ageAgo(one.when)}
+              </Text>
+            </Box>
           </Box>
         ))}
     </Box>
   )
+}
+
+// git's relative date cut short, as the design writes it: "12 minutes ago" reads "12m ago".
+export function ageAgo(when: string): string {
+  const short = shortAge(when)
+
+  return short === when ? when : `${short} ago`
 }

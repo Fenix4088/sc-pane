@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { FileChange, MoreMenu as MoreGroup, PaneUi, Prompt, Repo, Stash } from '../../../types'
-import { commitAndPush, commitAndSync, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
+import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
 import { refreshGraph } from '../../actions/graph'
@@ -12,6 +12,7 @@ import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../action
 import { dropStash, restoreStash, stash } from '../../actions/stash'
 import { GENERATING } from '../../constants'
 import { draftOf, plural, splitPath } from '../../helpers/text'
+import { plainOnTerminal, shortcut } from '../../helpers/view'
 import {
   clearNotice,
   editPrompt,
@@ -25,7 +26,7 @@ import {
 import type { Kit, OnPress, Settings, StashMode } from '../../types'
 import { ConfirmCard, TopBar, Toast, type TabActions } from '../common'
 import { BranchSection, type BranchActions } from './BranchSection'
-import { Changes, type ChangesActions } from './Changes'
+import { Changes, CleanTree, type ChangesActions } from './Changes'
 import { CommitList } from './CommitList'
 import { CommitSection, type CommitActions } from './CommitSection'
 import { MoreMenu, type MoreActions } from './MoreMenu'
@@ -68,7 +69,7 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
     const { name } = splitPath(asked.file.path)
     const isUntracked = asked.file.code === 'U'
     return {
-      text: isUntracked ? `Delete ${name}? It is not tracked, so this cannot be undone.` : `Discard your changes to ${name}?`,
+      text: isUntracked ? `Delete ${name}? It is not tracked, so this cannot be undone.` : `Discard changes to ${name}? This cannot be undone.`,
       confirmKey: `confirm:${asked.file.path}`,
       cancelKey: `cancel:${asked.file.path}`,
       label: isUntracked ? 'Delete' : 'Discard',
@@ -124,7 +125,13 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
   const isGenerating = busy === GENERATING
   const toast = <Toast kit={kit} busy={isGenerating ? null : busy} notice={notice} onDismiss={() => void clearNotice($)} />
   const refreshButton = (
-    <Button key="refresh" label="↻" plain dimColor hotkey="r" onPress={act('Refreshing…', () => requireRepo($).then(() => undefined))} />
+    <Button
+      key="refresh"
+      label="↻"
+      plain={plainOnTerminal(kit)}
+      hotkey={shortcut(kit, 'r')}
+      onPress={act('Refreshing…', () => requireRepo($).then(() => undefined))}
+    />
   )
 
   if (!repo) {
@@ -159,6 +166,9 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
     publish: act('Publishing…', () => push($)),
     fetch: act('Fetching…', () => fetchAll($)),
     sync: act('Syncing…', () => sync($)),
+    pull: act('Pulling…', () => pull($)),
+    push: act('Pushing…', () => push($)),
+    toggleRemoteMenu: show({ menu: ui.menu === 'remote' ? null : 'remote', more: null, prompt: null }),
   }
 
   const commit: CommitActions = {
@@ -172,10 +182,8 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
     generate: act(GENERATING, () => generate($, settings)),
     commit: act('Committing…', () => commitWithNotice($)),
     toggleMenu: show({ menu: ui.menu === 'commit' ? null : 'commit', more: null, prompt: null }),
-    commitStaged: act('Committing…', () => commitWithNotice($, 'staged')),
     commitAll: act('Committing…', () => commitWithNotice($, 'all')),
     commitAndPush: act('Committing and pushing…', () => commitAndPush($)),
-    commitAndSync: act('Committing and syncing…', () => commitAndSync($)),
     amend: act('Amending…', () => amend($)),
     askUndo: ask('undo'),
     tell,
@@ -231,6 +239,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
     editText: value => void editPrompt($, { text: value }),
     submit: submitPrompt,
     closePrompt: show({ prompt: null }),
+    toggleView: show({ view: isTree ? 'list' : 'tree', more: null }),
   }
 
   const asked = askedOf(repo, ui.confirm)
@@ -244,22 +253,27 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
   }
   const question = asked ? questionOf(asked) : null
 
+  // Sections sit further apart than the rows inside them, where the design draws a divider.
   return (
-    <Box flexDirection="column" gap="md">
+    <Box flexDirection="column" gap="lg">
       <TopBar kit={kit} tab="changes" actions={tabs}>
-        <Button key="view" label={isTree ? '≡' : '├'} plain dimColor onPress={show({ view: isTree ? 'list' : 'tree' })} />
         {refreshButton}
         <Button
           key="more"
           label="⋯"
-          plain
-          dimColor
-          hotkey="m"
+          plain={plainOnTerminal(kit)}
+          hotkey={shortcut(kit, 'm')}
           onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null })}
         />
       </TopBar>
-      <MoreMenu kit={kit} repo={repo} group={ui.more} prompt={ui.prompt} actions={more} />
-      <BranchSection kit={kit} repo={repo} filter={typeof ui.branchFilter === 'string' ? ui.branchFilter : null} actions={branch} />
+      <MoreMenu kit={kit} repo={repo} group={ui.more} prompt={ui.prompt} view={ui.view} actions={more} />
+      <BranchSection
+        kit={kit}
+        repo={repo}
+        filter={typeof ui.branchFilter === 'string' ? ui.branchFilter : null}
+        isRemoteMenuOpen={ui.menu === 'remote' && isOutOfSync}
+        actions={branch}
+      />
       <CommitSection
         kit={kit}
         repo={repo}
@@ -283,11 +297,8 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
       {hasChanges ? (
         <Changes kit={kit} staged={repo.staged} unstaged={repo.unstaged} collapsed={ui.collapsed} isTree={isTree} actions={changes} />
       ) : (
-        <Box paddingY={2} justifyContent="center">
-          <Text dimColor>No changes. The working tree is clean.</Text>
-        </Box>
+        <CleanTree kit={kit} isCompact={isOutOfSync} />
       )}
-      <Stashes kit={kit} stashes={repo.stashes} isOpen={isOpen('stashes')} actions={stashes} />
       {isOutOfSync && (
         <Box flexDirection="column" gap="sm">
           <CommitList
@@ -312,6 +323,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
           />
         </Box>
       )}
+      <Stashes kit={kit} stashes={repo.stashes} isOpen={isOpen('stashes')} actions={stashes} />
     </Box>
   )
 }

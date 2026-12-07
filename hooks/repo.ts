@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Commit, LastCommit, Repo } from '../types'
 import { COMMIT_FORMAT, COMMIT_LIMIT, STASH_FORMAT } from './constants'
 import { failure, git, userEmail } from './git'
-import { parseBranches, parseCommits, parseStashes, parseStatus } from './helpers/parse'
+import { parseBranches, parseCommits, parseNumstat, parseStashes, parseStatus, withCounts } from './helpers/parse'
 
 // One full read of the repository (FR-READ-*), or null outside a git repository.
 export async function readRepo($: EngineInterface): Promise<Repo | null> {
@@ -16,8 +16,13 @@ export async function readRepo($: EngineInterface): Promise<Repo | null> {
   if (status.exitCode !== 0) throw new Error(failure(status))
 
   const parsed = parseStatus(status.stdout)
-  const [refs, stashes, originHead, head, pushedTo] = await Promise.all([
+  // Line counts for the file rows (FR-READ-3), read only for the sides that hold tracked changes, so a clean tree
+  // costs no extra call. Untracked files have no diff and show no counts.
+  const hasWorktree = parsed.unstaged.some(file => file.code !== 'U' && file.code !== '!')
+  const [refs, worktree, index, stashes, originHead, head, pushedTo] = await Promise.all([
     git($, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)', 'refs/heads', 'refs/remotes'], { cwd }),
+    hasWorktree ? git($, ['diff', '--numstat', '-z'], { cwd }) : null,
+    parsed.staged.length > 0 ? git($, ['diff', '--cached', '--numstat', '-z'], { cwd }) : null,
     git($, ['stash', 'list', `--format=${STASH_FORMAT}`], { cwd }),
     git($, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd }),
     git($, ['log', '-1', '--format=%h%x1f%s'], { cwd }),
@@ -45,15 +50,29 @@ export async function readRepo($: EngineInterface): Promise<Repo | null> {
     outgoing = out ? parseCommits(out.stdout, me) : []
   }
 
+  // Where Publish would push, for the line under its button (FR-READ-9): read only while there is no upstream.
+  let remote: string | null = null
+  if (!parsed.upstream && parsed.branch !== 'detached HEAD') {
+    const remotes = await git($, ['remote'], { cwd })
+    const names = remotes.exitCode === 0 ? remotes.stdout.split(/\r?\n/).map(name => name.trim()).filter(Boolean) : []
+    remote = names.includes('origin') ? 'origin' : (names[0] ?? null)
+  }
+
+  const counted = (result: { exitCode: number; stdout: string } | null) =>
+    parseNumstat(result && result.exitCode === 0 ? result.stdout : '')
+
   return {
     root,
     ...parsed,
+    staged: withCounts(parsed.staged, counted(index)),
+    unstaged: withCounts(parsed.unstaged, counted(worktree)),
     branches: parseBranches(refs.stdout, parsed.branch),
     incoming,
     outgoing,
     stashes: stashes.exitCode === 0 ? parseStashes(stashes.stdout) : [],
     defaultBranch,
     lastCommit,
+    remote,
   }
 }
 

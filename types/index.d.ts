@@ -32,6 +32,9 @@ export type Repo = {
   stashes: Stash[]
   defaultBranch: string | null
   lastCommit: LastCommit | null
+  // The remote Publish pushes to (origin, else the first), read only while the branch has no upstream; may be
+  // missing from a value saved by an earlier version.
+  remote?: string | null
 }
 
 // The message box's text: `subject` is its first line, `body` everything from the first line break on, that
@@ -51,13 +54,14 @@ export type Prompt = {
   choice: string
 }
 
-// What the pane shows: its tab, the file list as a list or a tree, collapsed sections and folders, the commit
-// menu, a question waiting for its confirmation, the branch search's text while it is open, the ⋯ menu and its form.
+// What the pane shows: its tab, the file list as a list or a tree, collapsed sections and folders, the open
+// dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
+// branch search's text while it is open, the ⋯ menu and its form.
 export type PaneUi = {
   tab: 'changes' | 'graph'
   view: 'list' | 'tree'
   collapsed: string[]
-  menu: 'commit' | null
+  menu: 'commit' | 'remote' | null
   confirm: string | null
   branchFilter: string | null
   more: MoreMenu | null

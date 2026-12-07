@@ -368,7 +368,9 @@ test('FR-STA-3 the Stashes section applies, pops, and drops only after confirmin
     await ui.press({ key: 'refresh' })
 
     expect(await ui.find({ text: 'wip login' })).toBeDefined()
-    expect(await ui.find({ text: /on feature\/scm · 2 hours ago/ })).toBeDefined()
+    // Two lines: the message, then the ref and age.
+    expect(await ui.find({ text: /stash@\{0\} · 2 hours ago/ })).toBeDefined()
+    expect(await ui.find({ text: /on feature\/scm/ })).toBeUndefined()
 
     await ui.press({ key: 'stash-apply:0' })
     await ui.press({ key: 'stash-pop:0' })
@@ -512,23 +514,43 @@ test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($
     const ui = await $.ui.mount({ ...PANE, surface })
 
     await ui.press({ key: 'refresh' })
-    const sync = (await ui.find({ key: 'sync' }))?.text
-    expect(sync).toContain('↓3')
-    expect(sync).toContain('↑2')
-    expect((await ui.find({ key: 'commit' }))?.text).toBe('✓ Commit staged (1)')
+    // Ahead and behind: the state line, Sync with its counts, and what Sync will do.
+    expect(await ui.find({ text: '● Diverged from' })).toBeDefined()
+    expect(await ui.find({ text: 'origin/feature/scm' })).toBeDefined()
+    expect((await ui.find({ key: 'sync' }))?.text).toBe('↻ Sync ↓3 ↑2')
+    expect(await ui.find({ text: 'Sync pulls 3 commits, then pushes your 2.' })).toBeDefined()
+    expect(await ui.find({ text: 'COMMIT MESSAGE' })).toBeDefined()
+    // ✦ Generate sits on the COMMIT MESSAGE row, above the box.
+    const drawn = JSON.stringify(await ui.drawn())
+    expect(drawn.indexOf('"key":"generate"') > 0 && drawn.indexOf('"key":"generate"') < drawn.indexOf('"key":"message"')).toBe(true)
+    expect((await ui.find({ key: 'message' }))?.props.placeholder).toBe('Describe your changes')
+    expect((await ui.find({ key: 'message' }))?.props.rows).toBe(6)
+    expect((await ui.find({ key: 'commit' }))?.text).toBe('Commit 1 staged')
+    expect((await ui.find({ key: 'commit' }))?.props.variant).toBe('primary')
     expect(await ui.find({ key: 'toggle:staged' })).toBeDefined()
-    expect((await ui.find({ key: 'toggle:changes' }))?.text).toBe('▾ CHANGES')
+    // An open section reads as a plain heading; pressing it collapses the section, and ▸ marks it closed.
+    expect((await ui.find({ key: 'toggle:changes' }))?.text).toBe('CHANGES')
+    await ui.press({ key: 'toggle:changes' })
+    expect((await ui.find({ key: 'toggle:changes' }))?.text).toBe('▸ CHANGES')
+    expect(await ui.find({ key: 'stage:notes/new file.md' })).toBeUndefined()
+    await ui.press({ key: 'toggle:changes' })
     expect(await ui.find({ key: 'unstage:src/Button.tsx' })).toBeDefined()
     expect(await ui.find({ key: 'stage:notes/new file.md' })).toBeDefined()
-    // A row shows the file's folder dimmed and its status letter last.
-    expect((await ui.find({ key: 'changes:notes/new file.md' }))?.text).toMatch(/new file\.md.*notes.*U$/)
+    // A row leads with its status letter, then the name and its folder dimmed; tracked files end with line counts.
+    expect((await ui.find({ key: 'changes:notes/new file.md' }))?.text).toMatch(/^U.*new file\.md.*notes/)
+    expect((await ui.find({ key: 'staged:src/Button.tsx' }))?.text).toMatch(/^M.*Button\.tsx.*\+3.*−1$/)
+    expect((await ui.find({ key: 'changes:README.md' }))?.text).toMatch(/\+12.*−4$/)
+    // Incoming and outgoing commits: the subject, then hash, author and age.
     expect(await ui.find({ text: 'Update en strings' })).toBeDefined()
-    expect(await ui.find({ text: /you/ })).toBeDefined()
-    expect(await ui.find({ text: '0/72' })).toBeDefined()
+    expect(await ui.find({ text: /you · 12m ago/ })).toBeDefined()
+    // The subject's length shows only once it passes 72.
+    expect(await ui.find({ text: /\/72/ })).toBeUndefined()
+    await ui.input({ key: 'message', text: 'x'.repeat(80), kind: 'change' })
+    expect(await ui.find({ text: 'Subject 80/72' })).toBeDefined()
 
     await ui.press({ key: 'generate' })
     expect((await ui.find({ key: 'message' }))?.props.value).toBe('fix(button): keep focus ring on press\n\n- restore outline')
-    expect(await ui.find({ text: '37/72' })).toBeDefined()
+    expect(await ui.find({ text: /\/72/ })).toBeUndefined()
 
     await ui.press({ key: 'commit' })
     const commit = calls.find(call => call.argv[1] === 'commit')
@@ -595,7 +617,7 @@ test('FR-CHG-4 discards only after the question card is confirmed', async ($, on
 
     await ui.press({ key: 'discard:README.md' })
     expect(ran(calls, 'restore')).toEqual([])
-    expect(await ui.find({ text: 'Discard your changes to README.md?' })).toBeDefined()
+    expect(await ui.find({ text: 'Discard changes to README.md? This cannot be undone.' })).toBeDefined()
     await ui.press({ key: 'cancel:README.md' })
     expect(await ui.find({ key: 'confirm:README.md' })).toBeUndefined()
 
@@ -629,18 +651,30 @@ test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'refresh' })
-  expect(await ui.find({ text: 'No changes. The working tree is clean.' })).toBeDefined()
+  // A clean tree beside incoming and outgoing commits: the CHANGES heading and one row, no note.
+  expect(await ui.find({ text: 'CHANGES' })).toBeDefined()
+  expect(await ui.find({ text: 'Working tree clean' })).toBeDefined()
+  expect(await ui.find({ text: 'Nothing to commit. Edits you make will show up here.' })).toBeUndefined()
 
   await ui.press({ key: 'sync' })
   const network = calls.map(call => call.argv[1]).filter(command => command === 'pull' || command === 'push')
   expect(network).toEqual(['pull', 'push'])
   expect(await ui.find({ text: 'Synced: pulled 3 commits, then pushed 2.' })).toBeDefined()
+  // A result is a green ✓ and the message, with a grey ✕.
+  expect(await ui.find({ text: '✓' })).toBeDefined()
+  expect((await ui.find({ key: 'dismiss' }))?.props.plain).toBeUndefined()
 
-  // Pull and Push on their own live in the ⋯ menu.
+  // Pull and Push on their own: ⋯ beside Sync, and the ⋯ menu.
+  expect(await ui.find({ text: 'Sync pushes your 2 commits.' })).toBeDefined()
+  await ui.press({ key: 'remote-menu' })
+  expect(await ui.find({ key: 'remote-pull' })).toBeDefined()
+  await ui.press({ key: 'remote-push' })
+  expect(calls.filter(call => call.argv[1] === 'push')).toHaveLength(2)
+  expect(await ui.find({ key: 'remote-pull' })).toBeUndefined()
   await ui.press({ key: 'more' })
   expect(await ui.find({ key: 'menu-pull' })).toBeDefined()
   await ui.press({ key: 'menu-push' })
-  expect(calls.filter(call => call.argv[1] === 'push')).toHaveLength(2)
+  expect(calls.filter(call => call.argv[1] === 'push')).toHaveLength(3)
 
   // ✕ dismisses the result.
   await ui.press({ key: 'dismiss' })
@@ -648,27 +682,70 @@ test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on)
   await ui.unmount()
 })
 
-test('FR-CHG-5 a clean, synced tree shows the empty state and dims commit', async ($, on) => {
+test('FR-CHG-5 FR-BR-4 a clean, synced tree shows the empty state, Fetch, Pull and Push, and dims commit', async ($, on) => {
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => status('+0 -0', [])))
 
+  for (const surface of SURFACES) {
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+
+    expect(await ui.find({ text: 'Up to date with' })).toBeDefined()
+    expect(await ui.find({ text: 'origin/feature/scm' })).toBeDefined()
+    expect((await ui.find({ key: 'pull' }))?.text).toBe('↓ Pull 0')
+    expect((await ui.find({ key: 'push' }))?.text).toBe('↑ Push 0')
+    expect((await ui.find({ key: 'pull' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ key: 'push' }))?.props.dimColor).toBe(true)
+    // Secondary buttons are the desktop's grey button, the bare label on the terminal.
+    expect((await ui.find({ key: 'refresh' }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+    expect(await ui.find({ key: 'sync' })).toBeUndefined()
+    // Hotkeys draw as key caps on desktop, which the design keeps for Commit alone; the terminal keeps them all.
+    expect((await ui.find({ key: 'fetch' }))?.props.hotkey).toBe(surface === 'desktop' ? undefined : 'f')
+    expect((await ui.find({ key: 'refresh' }))?.props.hotkey).toBe(surface === 'desktop' ? undefined : 'r')
+    expect((await ui.find({ key: 'commit' }))?.props.hotkey).toBe('c')
+    // A clean tree reads no line counts.
+    expect(calls.filter(call => call.argv.includes('--numstat'))).toEqual([])
+
+    expect(await ui.find({ text: 'Working tree clean' })).toBeDefined()
+    expect(await ui.find({ text: 'Nothing to commit. Edits you make will show up here.' })).toBeDefined()
+    expect((await ui.find({ key: 'commit' }))?.text).toBe('Commit all')
+    expect((await ui.find({ key: 'commit' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ key: 'commit' }))?.props.variant).toBe('primary')
+    expect((await ui.find({ key: 'commit-menu' }))?.props.variant).toBeUndefined()
+
+    await ui.press({ key: 'commit' })
+    expect(await ui.find({ text: /Nothing to commit: the working tree is clean/ })).toBeDefined()
+    expect(ran(calls, 'commit')).toEqual([])
+
+    await ui.press({ key: 'pull' })
+    expect(ran(calls, 'pull')).toEqual([[]])
+    await ui.unmount()
+  }
+})
+
+test('FR-BR-4 FR-REM-1 FR-READ-9 a branch with no upstream reads Not published, says where Publish pushes, and publishes', async ($, on) => {
+  const calls: Call[] = []
+  on('process.run', async (_$, e) => {
+    if (e.argv[1] === 'remote') return ok('origin\n')
+
+    return fakeGit(calls, () => ['# branch.oid 1111111111111111111111111111111111111111', '# branch.head feature/scm', ''].join('\0'))(_$, e)
+  })
+
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'refresh' })
+  expect(await ui.find({ text: 'Not published' })).toBeDefined()
+  expect((await ui.find({ key: 'publish' }))?.props.variant).toBe('primary')
+  expect(await ui.find({ key: 'pull' })).toBeUndefined()
+  expect(await ui.find({ key: 'fetch' })).toBeUndefined()
+  expect(await ui.find({ text: 'Publish pushes feature/scm to origin and tracks it from now on.' })).toBeDefined()
 
-  expect(await ui.find({ text: 'Up to date' })).toBeDefined()
-  expect(await ui.find({ key: 'fetch' })).toBeDefined()
-  expect(await ui.find({ text: 'No changes. The working tree is clean.' })).toBeDefined()
-  expect((await ui.find({ key: 'commit' }))?.text).toBe('✓ Nothing to commit')
-  expect((await ui.find({ key: 'commit' }))?.props.dimColor).toBe(true)
-  expect(await ui.find({ key: 'sync' })).toBeUndefined()
-
-  await ui.press({ key: 'commit' })
-  expect(await ui.find({ text: /Nothing to commit: the working tree is clean/ })).toBeDefined()
-  expect(ran(calls, 'commit')).toEqual([])
+  await ui.press({ key: 'publish' })
+  expect(ran(calls, 'push')).toEqual([['-u', 'origin', 'HEAD']])
   await ui.unmount()
 })
 
-test('FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu commits all', async ($, on) => {
+test('FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu lists its four items and commits all', async ($, on) => {
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
   on('fs.exists', async () => ({ value: false }))
@@ -687,6 +764,11 @@ test('FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu co
     // Commit all stages the unstaged files too, although something is staged.
     await ui.input({ key: 'message', text: 'chore: everything', kind: 'change' })
     await ui.press({ key: 'commit-menu' })
+    expect((await ui.find({ key: 'commit-all' }))?.text).toBe('Commit all 3 changes')
+    expect((await ui.find({ key: 'commit-push' }))?.text).toBe('Commit and push')
+    expect(await ui.find({ key: 'commit-undo' })).toBeDefined()
+    expect(await ui.find({ key: 'commit-staged' })).toBeUndefined()
+    expect(await ui.find({ key: 'commit-sync' })).toBeUndefined()
     await ui.press({ key: 'commit-all' })
     expect(ran(calls, 'add')).toEqual([['-A']])
     expect(calls.filter(call => call.argv[1] === 'commit').at(-1)?.stdin).toBe('chore: everything\n')
@@ -704,7 +786,11 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.press({ key: 'refresh' })
 
+    // List or tree is chosen in the ⋯ menu.
+    await ui.press({ key: 'more' })
+    expect((await ui.find({ key: 'view' }))?.text).toBe('View as tree')
     await ui.press({ key: 'view' })
+    expect(await ui.find({ key: 'view' })).toBeUndefined()
     expect(await ui.find({ key: 'toggle:changes:dir:notes' })).toBeDefined()
     expect(await ui.find({ key: 'toggle:staged:dir:src' })).toBeDefined()
     await ui.press({ key: 'stage-dir:notes' })
@@ -716,6 +802,8 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
     expect(await ui.find({ key: 'stage:notes/new file.md' })).toBeDefined()
 
     // The view is session state: put the list back for the next surface.
+    await ui.press({ key: 'more' })
+    expect((await ui.find({ key: 'view' }))?.text).toBe('View as list')
     await ui.press({ key: 'view' })
     expect(await ui.find({ key: 'toggle:changes:dir:notes' })).toBeUndefined()
     await ui.unmount()

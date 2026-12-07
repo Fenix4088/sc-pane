@@ -4,7 +4,7 @@ import type { Draft, LastCommit, Repo } from '../../types'
 import { git, gitOrThrow } from '../git'
 import { lastLines } from '../helpers/text'
 import { readDraft, refresh, requireRepo, setDraft, setNotice } from '../store'
-import { pushOnce, syncOnce } from './remote'
+import { pushOnce } from './remote'
 
 const EMPTY_DRAFT: Draft = { subject: '', body: '' }
 
@@ -75,12 +75,6 @@ export async function commitAndPush($: EngineInterface) {
   const committed = await commit($)
   const pushed = await pushOnce($, await requireRepo($))
   await setNotice($, 'ok', `${committed}. ${pushed}`)
-  await refresh($)
-}
-
-export async function commitAndSync($: EngineInterface) {
-  const committed = await commit($)
-  await setNotice($, 'ok', `${committed}. ${await syncOnce($)}`)
   await refresh($)
 }
 

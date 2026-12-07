@@ -18,6 +18,7 @@ import { MAX_LANES } from '../../constants'
 import { graphScopeOptions, refPills, remoteNames } from '../../helpers/branches'
 import { layoutLanes } from '../../helpers/lanes'
 import { errorText } from '../../helpers/text'
+import { plainOnTerminal, shortcut } from '../../helpers/view'
 import { clearNotice, readGraphView, run, setGraph, setNotice, setUi } from '../../store'
 import type { Kit } from '../../types'
 import { TopBar, Toast, type TabActions } from '../common'
@@ -41,7 +42,7 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   const tabs: TabActions = { showChanges: () => void setUi($, { tab: 'changes' }), showGraph: reread }
   const topBar = (
     <TopBar kit={kit} tab="graph" actions={tabs}>
-      <Button key="graph-refresh" label="↻" plain dimColor hotkey="r" onPress={reread} />
+      <Button key="graph-refresh" label="↻" plain={plainOnTerminal(kit)} hotkey={shortcut(kit, 'r')} onPress={reread} />
     </TopBar>
   )
   const toast = <Toast kit={kit} busy={busy} notice={notice} onDismiss={() => void clearNotice($)} />

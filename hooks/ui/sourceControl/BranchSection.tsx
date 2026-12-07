@@ -1,10 +1,12 @@
-// The branch row: the branch picker on the left, the sync state on the right, and the branch search under
-// them while it is open (FR-BR-*, FR-REM-1 to 3).
+// The branch area, as the design stacks it: the branch picker (and its search while open), the sync state under
+// it, the remote buttons, and what Sync will do (FR-BR-*, FR-REM-1 to 3).
 import type { Repo } from '../../../types'
-import { ICON, TONE } from '../../constants'
+import { ICON } from '../../constants'
 import { branchOptions, pickerOptions, searchOptions } from '../../helpers/branches'
+import { plural, printable } from '../../helpers/text'
+import { shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { Icon } from '../common'
+import { Icon, MenuCard, MenuGroup, MenuItem } from '../common'
 
 export type BranchActions = {
   pick: (value: string) => void
@@ -13,20 +15,24 @@ export type BranchActions = {
   publish: OnPress
   fetch: OnPress
   sync: OnPress
+  pull: OnPress
+  push: OnPress
+  toggleRemoteMenu: OnPress
 }
 
-type Props = { kit: Kit; repo: Repo; filter: string | null; actions: BranchActions }
+type Props = { kit: Kit; repo: Repo; filter: string | null; isRemoteMenuOpen: boolean; actions: BranchActions }
 
 export function BranchSection(props: Props) {
   const { Box } = props.kit
 
   return (
     <Box flexDirection="column" gap="sm">
-      <Box flexDirection="row" gap="sm" alignItems="center" justifyContent="space-between">
-        <BranchPicker {...props} />
-        <SyncState {...props} />
-      </Box>
+      <BranchPicker {...props} />
       <BranchSearch {...props} />
+      <SyncLine {...props} />
+      <RemoteButtons {...props} />
+      {props.isRemoteMenuOpen && <RemoteMenu {...props} />}
+      <SyncHint {...props} />
     </Box>
   )
 }
@@ -37,7 +43,7 @@ function BranchPicker(props: Props) {
   const picker = pickerOptions(branchOptions(repo))
 
   return (
-    <Box flexDirection="row" gap="sm" alignItems="center" flexShrink={1}>
+    <Box flexDirection="row" gap="sm" alignItems="center">
       {props.kit.Svg ? <Icon kit={props.kit} paths={ICON.branch} alt="Branch" size={15} /> : <Text dimColor>⎇</Text>}
       {Select && picker.length > 0 ? (
         <Select
@@ -53,47 +59,141 @@ function BranchPicker(props: Props) {
   )
 }
 
-// Up to date with a fetch button, Sync with its counts, or Publish for a branch with no upstream.
-function SyncState(props: Props) {
-  const { Box, Text, Button } = props.kit
-  const { repo, actions } = props
+type SyncState = { tone: 'success' | 'warning' | 'suggestion' | null; lead: string; upstream: string | null }
+
+// The words of the line under the picker, the dot leading them, all in the state's colour (FR-BR-4).
+export function syncState(repo: Repo): SyncState {
+  if (repo.branch === 'detached HEAD') return { tone: null, lead: 'No branch checked out', upstream: null }
+  if (!repo.upstream) return { tone: null, lead: 'Not published', upstream: null }
+
+  const { upstream, ahead, behind } = repo
+  if (ahead > 0 && behind > 0) return { tone: 'warning', lead: 'Diverged from', upstream }
+  if (behind > 0) return { tone: 'warning', lead: 'Behind', upstream }
+  if (ahead > 0) return { tone: 'suggestion', lead: 'Ahead of', upstream }
+
+  return { tone: 'success', lead: 'Up to date with', upstream }
+}
+
+// "● Up to date with" in the state's colour, then the upstream dimmed in mono.
+function SyncLine(props: Props) {
+  const { Box, Text } = props.kit
+  const state = syncState(props.repo)
+
+  return (
+    <Box flexDirection="row" gap="xs" alignItems="center">
+      <Text size="footnote" color={state.tone ?? undefined} dimColor={state.tone === null}>
+        {`● ${state.lead}`}
+      </Text>
+      {state.upstream && (
+        <Box flexShrink={1}>
+          <Text size="footnote" mono dimColor wrap="truncate-end">
+            {printable(state.upstream)}
+          </Text>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+// In sync: Fetch, Pull and Push, dimmed at 0. Ahead or behind: Sync, then fetch and ⋯ (pull or push only).
+// No upstream: Publish alone (Fetch stays in the ⋯ menu).
+function RemoteButtons(props: Props) {
+  const { Box, Button } = props.kit
+  const { kit, repo, actions } = props
+  const fetchKey = shortcut(kit, 'f')
+
+  if (repo.branch === 'detached HEAD') {
+    return (
+      <Box flexDirection="row" gap="sm">
+        <Button key="fetch" label="⤓ Fetch" hotkey={fetchKey} onPress={actions.fetch} />
+      </Box>
+    )
+  }
 
   if (!repo.upstream) {
     return (
-      <Box flexDirection="row" gap="sm" alignItems="center" flexShrink={0}>
-        <Text size="footnote" dimColor>
-          Not published
-        </Text>
-        <Button key="publish" hotkey="p" onPress={actions.publish}>
-          ↑ Publish
-        </Button>
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        <Button key="publish" label="↑ Publish" variant="primary" hotkey={shortcut(kit, 'p')} onPress={actions.publish} />
       </Box>
     )
   }
 
   if (repo.ahead === 0 && repo.behind === 0) {
     return (
-      <Box flexDirection="row" gap="sm" alignItems="center" flexShrink={0}>
-        {props.kit.Svg ? (
-          <Icon kit={props.kit} paths={ICON.check} alt="In sync" tone={TONE.green} />
-        ) : (
-          <Text color="success">✓</Text>
-        )}
-        <Text size="footnote" dimColor>
-          Up to date
-        </Text>
-        <Button key="fetch" label="⤓" plain dimColor hotkey="f" onPress={actions.fetch} />
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        <Button key="fetch" label="⤓ Fetch" hotkey={fetchKey} onPress={actions.fetch} />
+        <Button
+          key="pull"
+          label={`↓ Pull ${repo.behind}`}
+          hotkey={shortcut(kit, 'l')}
+          dimColor={repo.behind === 0}
+          onPress={actions.pull}
+        />
+        <Button
+          key="push"
+          label={`↑ Push ${repo.ahead}`}
+          hotkey={shortcut(kit, 'p')}
+          dimColor={repo.ahead === 0}
+          onPress={actions.push}
+        />
       </Box>
     )
   }
 
   return (
-    <Button key="sync" hotkey="s" onPress={actions.sync}>
-      ↻ Sync{' '}
-      <Text dimColor tabular>
-        ↓{repo.behind} ↑{repo.ahead}
-      </Text>
-    </Button>
+    <Box flexDirection="row" gap="sm" alignItems="center">
+      <Button
+        key="sync"
+        label={`↻ Sync ↓${repo.behind} ↑${repo.ahead}`}
+        variant="primary"
+        hotkey={shortcut(kit, 's')}
+        onPress={actions.sync}
+      />
+      <Button key="fetch" label="⤓" hotkey={fetchKey} onPress={actions.fetch} />
+      <Button key="remote-menu" label="⋯" onPress={actions.toggleRemoteMenu} />
+    </Box>
+  )
+}
+
+// Opened by ⋯ beside Sync: the two halves of Sync on their own.
+function RemoteMenu(props: Props) {
+  const { kit, actions } = props
+
+  return (
+    <MenuCard kit={kit} isWide>
+      <MenuGroup kit={kit}>
+        <MenuItem kit={kit} id="remote-pull" label="Pull only" onPress={actions.pull} />
+        <MenuItem kit={kit} id="remote-push" label="Push only" onPress={actions.push} />
+      </MenuGroup>
+    </MenuCard>
+  )
+}
+
+// What the main remote button will do, under it: Sync's pull and push (FR-REM-3), or where Publish pushes (FR-REM-1).
+export function syncHint(repo: Repo): string | null {
+  if (repo.branch === 'detached HEAD') return null
+  if (!repo.upstream) {
+    return repo.remote
+      ? `Publish pushes ${repo.branch} to ${repo.remote} and tracks it from now on.`
+      : 'This repository has no remote to publish to.'
+  }
+  const { ahead, behind } = repo
+  if (behind > 0 && ahead > 0) return `Sync pulls ${plural(behind, 'commit')}, then pushes your ${ahead}.`
+  if (behind > 0) return `Sync pulls ${plural(behind, 'commit')}.`
+  if (ahead > 0) return `Sync pushes your ${plural(ahead, 'commit')}.`
+
+  return null
+}
+
+function SyncHint(props: Props) {
+  const { Text } = props.kit
+  const hint = syncHint(props.repo)
+  if (!hint) return null
+
+  return (
+    <Text size="footnote" dimColor>
+      {printable(hint)}
+    </Text>
   )
 }
 

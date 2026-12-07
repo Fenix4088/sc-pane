@@ -1,11 +1,12 @@
-// STAGED and CHANGES, as a list or as a folder tree, with their row actions (FR-CHG-1 to 4).
+// STAGED and CHANGES, as a list or as a folder tree, with their row actions (FR-CHG-1 to 4); the clean-tree
+// state when there are none (FR-CHG-5).
 import type { FileChange } from '../../../types'
-import { ICON, LIST_LIMIT } from '../../constants'
+import { CLEAN_TEXT, CLEAN_TITLE, ICON, LIST_LIMIT, TINT, TONE } from '../../constants'
 import { printable, shortDir, splitPath } from '../../helpers/text'
 import { fileTree } from '../../helpers/tree'
-import { codeColor } from '../../helpers/view'
+import { codeColor, plainOnTerminal } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { HoverActions, Icon } from '../common'
+import { CountPill, HoverActions, Icon } from '../common'
 import { SectionHeader } from './SectionHeader'
 
 type FileKind = 'staged' | 'changes'
@@ -45,7 +46,7 @@ export function Changes(props: Props) {
             count={staged.length}
             isOpen={!collapsed.includes('staged')}
             onToggle={actions.toggle('staged')}
-            actions={<Button key="unstage-all" label="−" plain dimColor onPress={actions.unstageAll} />}
+            actions={<Button key="unstage-all" label="−" plain={plainOnTerminal(props.kit)} onPress={actions.unstageAll} />}
           />
           <FileList {...props} kind="staged" files={staged} />
         </Box>
@@ -61,8 +62,8 @@ export function Changes(props: Props) {
             onToggle={actions.toggle('changes')}
             actions={
               <Box flexDirection="row" gap="xs">
-                <Button key="discard-all" label="↺" plain dimColor onPress={actions.ask('all')} />
-                <Button key="stage-all" label="+" plain dimColor onPress={actions.stageAll} />
+                <Button key="discard-all" label="↺" plain={plainOnTerminal(props.kit)} onPress={actions.ask('all')} />
+                <Button key="stage-all" label="+" plain={plainOnTerminal(props.kit)} onPress={actions.stageAll} />
               </Box>
             }
           />
@@ -137,24 +138,33 @@ function FolderRow(
       </Box>
       <HoverActions kit={props.kit}>
         {kind === 'staged' ? (
-          <Button key={`unstage-dir:${dir}`} label="−" plain dimColor onPress={actions.unstageDir(dir)} />
+          <Button key={`unstage-dir:${dir}`} label="−" plain={plainOnTerminal(props.kit)} onPress={actions.unstageDir(dir)} />
         ) : (
-          <Button key={`stage-dir:${dir}`} label="+" plain dimColor onPress={actions.stageDir(dir)} />
+          <Button key={`stage-dir:${dir}`} label="+" plain={plainOnTerminal(props.kit)} onPress={actions.stageDir(dir)} />
         )}
       </HoverActions>
     </Box>
   )
 }
 
-// The file icon, its name, its folder dimmed (list view), the row actions on hover, and the status letter.
+// The status letter, the file name, its folder dimmed (list view), the row actions on hover, and the line counts.
 function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: number; showDir: boolean }) {
   const { Box, Text, Button } = props.kit
-  const { file, kind, actions } = props
+  const { kit, file, kind, actions } = props
   const { name, dir } = splitPath(file.path)
 
   return (
-    <Box key={`${kind}:${file.path}`} flexDirection="row" gap="sm" alignItems="center" paddingLeft={props.indent}>
-      <Icon kit={props.kit} paths={ICON.file} alt="File" />
+    <Box
+      key={`${kind}:${file.path}`}
+      flexDirection="row"
+      gap="sm"
+      alignItems="center"
+      paddingLeft={props.indent}
+      hover={kit.isDesktop ? { backgroundColor: TINT.hover } : undefined}
+    >
+      <Text color={codeColor(file.code)} weight="bold" mono>
+        {file.code}
+      </Text>
       <Box flexShrink={1}>
         <Text wrap="truncate-end">{printable(name)}</Text>
       </Box>
@@ -167,19 +177,74 @@ function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: numb
           <Text> </Text>
         )}
       </Box>
-      <HoverActions kit={props.kit}>
+      <HoverActions kit={kit}>
         {kind === 'staged' ? (
-          <Button key={`unstage:${file.path}`} label="−" plain dimColor onPress={actions.unstage(file)} />
+          <Button key={`unstage:${file.path}`} label="−" plain={plainOnTerminal(props.kit)} onPress={actions.unstage(file)} />
         ) : (
           [
-            <Button key={`discard:${file.path}`} label="↺" plain dimColor onPress={actions.ask(`file:${file.path}`)} />,
-            <Button key={`stage:${file.path}`} label="+" plain dimColor onPress={actions.stage(file)} />,
+            <Button key={`discard:${file.path}`} label="↺" plain={plainOnTerminal(props.kit)} onPress={actions.ask(`file:${file.path}`)} />,
+            <Button key={`stage:${file.path}`} label="+" plain={plainOnTerminal(props.kit)} onPress={actions.stage(file)} />,
           ]
         )}
       </HoverActions>
-      <Text color={codeColor(file.code)} weight="bold" mono>
-        {file.code}
-      </Text>
+      <LineCounts kit={kit} file={file} />
+    </Box>
+  )
+}
+
+// `+a −r` in green and red; nothing for an untracked or binary file, which has no counts.
+function LineCounts(props: { kit: Kit; file: FileChange }) {
+  const { Box, Text } = props.kit
+  const { added, removed } = props.file
+  if (!added && !removed) return null
+
+  return (
+    <Box flexDirection="row" gap="xs" flexShrink={0}>
+      {added ? (
+        <Text size="footnote" mono color="success">
+          {`+${added}`}
+        </Text>
+      ) : null}
+      {removed ? (
+        <Text size="footnote" mono color="error">
+          {`−${removed}`}
+        </Text>
+      ) : null}
+    </Box>
+  )
+}
+
+// No changes: the CHANGES heading at 0, then the tick and "Working tree clean" on one row with the note centred
+// under them; beside incoming or outgoing commits, the heading and that one row alone.
+export function CleanTree(props: { kit: Kit; isCompact: boolean }) {
+  const { Box, Text } = props.kit
+  const { kit } = props
+  const tick = kit.Svg ? <Icon kit={kit} paths={ICON.check} alt="Clean" tone={TONE.green} size={16} /> : <Text color="success">✓</Text>
+  const title = (
+    <Box flexDirection="row" gap="sm" alignItems="center">
+      {tick}
+      <Text weight="semibold">{CLEAN_TITLE}</Text>
+    </Box>
+  )
+
+  return (
+    <Box flexDirection="column" gap="sm">
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        <Text size="caption" weight="semibold" dimColor>
+          CHANGES
+        </Text>
+        <CountPill kit={kit} count={0} />
+      </Box>
+      {props.isCompact ? (
+        title
+      ) : (
+        <Box flexDirection="column" alignItems="center" gap="xs" paddingY={2}>
+          {title}
+          <Text size="footnote" dimColor>
+            {CLEAN_TEXT}
+          </Text>
+        </Box>
+      )}
     </Box>
   )
 }

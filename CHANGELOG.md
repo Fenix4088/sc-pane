@@ -4,6 +4,16 @@ Versions follow [semantic versioning](https://semver.org). Bump `version` in `.c
 
 ## Unreleased
 
+- The message box is six rows tall, twice its earlier height.
+- ✦ Generate moved up beside the COMMIT MESSAGE label; the line under the message box shows only while Generate runs or the subject is too long.
+- Source Control matches the updated canvas (six boards). Secondary buttons (↻, ⋯, ▾, ✕, section and row actions) are grey buttons on desktop. The state line under the branch is coloured as a whole ("● Up to date with", "● Diverged from") with the upstream dimmed; Pull 0 and Push 0 draw dimmed.
+- A branch with no upstream shows **↑ Publish** alone, with a line saying where it pushes ("Publish pushes feature/x to origin and tracks it from now on.").
+- The commit button stays the main button on a clean tree, dimmed; ▾ is grey. The commit menu is one list: Commit all n changes, Commit and push, Amend last commit, Undo last commit. Commit staged and Commit & sync are gone.
+- Section titles read as plain headings while open and **▸ STAGED** once collapsed. The clean tree puts the tick beside "Working tree clean". Outgoing arrows are dimmed and commit ages short ("12m ago"); stashes take two lines. Results show a green ✓ with the message dimmed; the discard question is in the text colour and says it cannot be undone.
+- Source Control follows the **Source Control Panel Redesign** canvas. The branch picker has its own row, with the sync state under it ("Up to date with origin/…", "Diverged from", "Not published"), then **Fetch / Pull / Push**, or **Sync ↓n ↑m** with fetch and ⋯ (Pull only, Push only) and a line saying what Sync will do.
+- The message box has a **COMMIT MESSAGE** label, the placeholder "Describe your changes" and a **✦ Generate** button under it; the subject length shows only once it passes 72. The commit button reads **Commit n staged** or **Commit all n changes**, with ▾ beside it, and turns into a plain dimmed **Commit all** on a clean tree.
+- File rows lead with the status letter and end with **+a −r** line counts again (read only while there are tracked changes). A clean tree shows a tick, "Working tree clean" and a short note; beside incoming or outgoing commits, a single row. Incoming and outgoing commits take two lines.
+- List or tree view moved into the ⋯ menu. On desktop only Commit keeps its hotkey cap; the terminal keeps every hotkey.
 - Redesign to the `sc-pane redesign` canvas. One pane with **Source Control** and **Graph** tabs replaces the two panes; `/sc-pane-graph` opens the Graph tab.
 - Source Control: branch row with the sync state beside the picker (Up to date and fetch, Sync ↓n ↑m, or Publish); a three-line message box where Enter commits, with a subject counter and ✦ under it; **✓ Commit staged (n)** / **✓ Commit all (n)** with a ▾ commit menu (Commit staged, Commit all, Commit & push, Commit & sync, Amend, Undo); one question card above the list for every confirmation; a ✕ on the status line.
 - Changes can be shown as a folder tree, with whole folders staged or unstaged at once. File rows show the folder and the status letter; line counts are gone, and the two `--numstat` reads per refresh with them.

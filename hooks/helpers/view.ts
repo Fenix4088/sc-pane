@@ -19,6 +19,18 @@ export function toKit(elements: ElementTable, surface: RenderSurface): Kit {
   }
 }
 
+// A Button's hotkey where the surface draws it as text (the terminal's `f: Fetch`). A desktop draws every hotkey
+// as a key cap beside its button, which the design keeps for Commit alone, so elsewhere it gets none.
+export function shortcut(kit: Kit, key: string): string | undefined {
+  return kit.isDesktop ? undefined : key
+}
+
+// A secondary button: the desktop's grey button, as the design draws ↻, ⋯ and the row and section actions;
+// on the terminal the bare label (`r: ↻`), which reads lighter than `[ ↻ ]` in a dense list.
+export function plainOnTerminal(kit: Kit): true | undefined {
+  return kit.isDesktop ? undefined : true
+}
+
 export function svg(paths: string, stroke: string, size: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
 }

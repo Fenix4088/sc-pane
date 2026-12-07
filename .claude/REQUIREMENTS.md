@@ -1,6 +1,6 @@
 # Source Control mod: requirements and current state
 
-Version 0.2.0, as of 2026-10-23. This document describes what the mod is for, how it is built, and every behaviour implemented so far, written as requirements another agent can extend or test against. Where this document and the code disagree, the code under `hooks/` is authoritative; update this file when behaviour changes.
+Version 0.4.2, as of 2026-12-07. This document describes what the mod is for, how it is built, and every behaviour implemented so far, written as requirements another agent can extend or test against. Where this document and the code disagree, the code under `hooks/` is authoritative; update this file when behaviour changes.
 
 ## 1. Purpose
 
@@ -20,7 +20,7 @@ Business rules that apply everywhere:
 
 In scope and built: the pane with its Source Control and Graph tabs, the `⋯` menu, stash, branch operations, commit extras, remote operations, AI commit message generation.
 
-Visual design: the `sc-pane redesign` canvas (Source Control and Graph artboards, a dark 420 px frame) is the reference for layout, order, copy and behaviour. The engine draws Box, Text and native Buttons rather than HTML, so pixel detail (fills, single-side borders, icons inside buttons, overlays) is approximated; section 8 lists what differs (OPEN-9 to OPEN-12).
+Visual design: the **Source Control Panel Redesign** canvas (https://claude.ai/artifact/GH9Fptjpu6J51ewirXickC; dark 360 px boards for a clean tree, changes to commit, and ahead/behind) is the reference for the Source Control tab's layout, order, copy and behaviour. The Source Control tab follows it since 0.3.0. The older `sc-pane redesign` canvas (https://claude.ai/artifact/NGyYR37bSy2xFhF7e7NBvY, a dark 420 px frame) stays the reference for the Graph tab, which the new canvas does not draw. The engine draws Box, Text and native Buttons rather than HTML, so pixel detail (fills, full-width buttons, single-side borders, icons inside buttons, overlays) is approximated; section 8 lists what differs (OPEN-9 to OPEN-14).
 
 Out of scope (needs an editor rather than a pane): diff viewer, line-level staging, 3-way merge editor, blame, worktrees, clone, tags, remote management (add/remove remote), merge/rebase abort.
 
@@ -38,14 +38,14 @@ Out of scope (needs an editor rather than a pane): diff viewer, line-level stagi
 | `hooks/store.ts` | Declares every `$.state` atom and the only functions that read or write them (`readPaneView`, `readGraphView`, `refresh`, `run`, `setUi`, …) |
 | `hooks/git.ts` | `git()`, `gitOrThrow()`, `failure()`: every git call goes through here |
 | `hooks/repo.ts` | `readRepo()` and `isCurrentRepo()` |
-| `hooks/helpers/` | Pure functions, no `$`: `parse.ts` (git output), `lanes.ts` (graph layout, lanes carried under an open commit), `branches.ts` (picker options, graph refs, ref labels), `tree.ts` (folder tree of changes), `text.ts` (cutting, wrapping, ages, message text), `view.ts` (colours, icons, `toKit`) |
+| `hooks/helpers/` | Pure functions, no `$`: `parse.ts` (git output), `lanes.ts` (graph layout, lanes carried under an open commit), `branches.ts` (picker options, graph refs, ref labels), `tree.ts` (folder tree of changes), `text.ts` (cutting, wrapping, ages, message text), `view.ts` (colours, icons, `toKit`, `shortcut`) |
 | `hooks/actions/` | Git operations by area, each `($, …)`: `files`, `commit`, `message` (Generate), `remote`, `branch`, `stash`, `graph`, `panes` |
 | `hooks/ui/pane.ts` | `drawPane`: draws the tab the store says is shown |
 | `hooks/ui/common.tsx` | Components both tabs use: `TopBar` (tabs), `Toast` (status line), `ConfirmCard`, `MenuCard`/`MenuGroup`/`MenuItem` (dropdowns), `Icon`, `HoverActions`, `CountPill` |
-| `hooks/ui/sourceControl/` | `SourceControlPane.tsx` (container) and its sections: `BranchSection`, `CommitSection` (message box, commit button and menu), `Changes` (list and tree), `SectionHeader`, `Stashes`, `CommitList`, `MoreMenu` |
+| `hooks/ui/sourceControl/` | `SourceControlPane.tsx` (container) and its sections: `BranchSection` (picker, sync state, remote buttons, Sync hint), `CommitSection` (message box, commit button and menu), `Changes` (list, tree and the clean-tree state), `SectionHeader`, `Stashes`, `CommitList`, `MoreMenu` |
 | `hooks/ui/graph/` | `GraphPane.tsx` (container), `GraphRow` (and `Lanes`), `CommitPanel` |
 | `types/index.d.ts` | State contract: every `$.state` value the module reads or writes |
-| `tests/sc-pane.test.ts` | Engine tests with a fake git (20 tests) |
+| `tests/sc-pane.test.ts` | Engine tests with a fake git (21 tests) |
 | `.claude-plugin/types/` | Engine-generated API types; regenerated, never edited |
 | `.claude-plugin/marketplace.json` | Makes the repository its own marketplace (plugin source `./`) |
 | `.claude/CLAUDE.md` | Project instructions for Claude; imports this file (kept out of the root, where `plugin validate` flags it) |
@@ -81,7 +81,7 @@ Local development: clone the repository and register the clone in `~/.claude/set
 | `draft` | `Draft` | Commit message: `subject` is the box's first line, `body` everything from the first line break on, so the box reads back as typed; a body without a leading break (generated, or saved by 0.1) is drawn under a blank line |
 | `busy` | `string \| null` | Label of the running action; blocks new actions |
 | `notice` | `Notice \| null` | Last result line, `ok` or `error` |
-| `ui` | `PaneUi` | Shown tab (`changes` or `graph`), list or tree view, collapsed sections and folders, the commit menu, pending confirmation, branch search text, `⋯` menu (`main` or `branch`), inline form |
+| `ui` | `PaneUi` | Shown tab (`changes` or `graph`), list or tree view, collapsed sections and folders, the open dropdown (`menu`: `commit`, or `remote` for Pull only / Push only), pending confirmation, branch search text, `⋯` menu (`main` or `branch`), inline form |
 | `graph` | `GraphState` | Graph scope, page size, rows, selected commit and its files, naming/confirm state, the hash Copy last put on the clipboard |
 
 Rules:
@@ -110,8 +110,8 @@ IDs are stable; reference them in commits and tests.
 | FR-PANE-1 | `/sc-pane` opens the pane (`$.ui.open({ id: 'sc-pane' })`) on its Source Control tab. It also opens automatically at session start in a git repository. |
 | FR-PANE-2 | The pane has two tabs in its top bar, **Source Control** and **Graph**; the shown one is semibold (on a translucent ground on desktop), the other a dim button (`tab-changes`, `tab-graph`). `/sc-pane-graph`, or the Graph tab, shows the Graph tab and reads the history. There is no separate Graph pane. |
 | FR-PANE-3 | Outside a git repository the pane shows "This folder is not a git repository." with a refresh button; while an old-shape state is being replaced it shows "Reading the repository…". |
-| FR-PANE-4 | Top bar, right side. Source Control: list/tree toggle (`view`; `├` shows the tree, `≡` the list), ↻ refresh (hotkey `r`), `⋯` (hotkey `m`). Graph: ↻ refresh (`graph-refresh`, hotkey `r`). |
-| FR-PANE-5 | One status line: the `busy` label (accent colour) while an action runs, otherwise the last `notice`, green for ok and amber for refusals and failures, with **✕** (`dismiss`) to clear it. It sits under the commit button on Source Control and under the scope picker on Graph (OPEN-10). Generate's busy label shows under the message box instead. Starting an action clears the notice and closes menus, forms and confirmations. |
+| FR-PANE-4 | Top bar, right side. Source Control: ↻ refresh (`refresh`, hotkey `r`) and `⋯` (`more`, hotkey `m`), both grey buttons at full strength (NFR-14); the list/tree choice moved into the `⋯` menu in 0.3.0 (FR-CHG-7). Graph: ↻ refresh (`graph-refresh`, hotkey `r`). Hotkeys follow NFR-13. |
+| FR-PANE-5 | One status line: the `busy` label (accent colour) while an action runs, otherwise the last `notice`: a result is a green ✓ and the message dimmed, a refusal or failure the message in amber, with a grey **✕** (`dismiss`) to clear it. It sits under the commit button on Source Control and under the scope picker on Graph (OPEN-10). Generate's busy label shows under the message box instead. Starting an action clears the notice and closes menus, forms and confirmations. |
 | FR-PANE-6 | Only one action runs at a time (`run()` refuses while `busy` is set). |
 
 ### 4.2 Repository reading (`readRepo`)
@@ -120,39 +120,40 @@ IDs are stable; reference them in commits and tests.
 |---|---|
 | FR-READ-1 | Root from `git rev-parse --show-toplevel`; all other git calls run in the root. |
 | FR-READ-2 | Status from `git status --porcelain=v2 --branch -z --untracked-files=all` (`parseStatus`): branch (or `detached HEAD`), upstream, ahead/behind, staged and unstaged files with status letters, conflicts (`!`), untracked files as `U`. Renames use the new path. |
-| FR-READ-3 | Not read since 0.2.0: file rows no longer show line counts, so `readRepo` makes no `--numstat` calls. The Graph tab still reads counts for an open commit (FR-GR-8). |
+| FR-READ-3 | Line counts for the file rows (FR-CHG-1): `git diff --numstat -z` for the working tree, only when an unstaged tracked file exists, and `git diff --cached --numstat -z`, only when something is staged (`parseNumstat`, `withCounts`). A clean tree makes neither call. Untracked and binary files get no counts. (Dropped in 0.2.0, back in 0.3.0 because the design shows them.) |
 | FR-READ-4 | Branches from `git for-each-ref --sort=-committerdate refs/heads refs/remotes` (`parseBranches`): current branch first, then local by recency, then remote branches that have no local branch of the same name. `origin/HEAD` excluded. Each list capped at 200. |
 | FR-READ-5 | Incoming and outgoing commits (up to 20 each) from `git log HEAD..@{u}` and `@{u}..HEAD`, only when an upstream exists and ahead or behind is non-zero. The author shows as "you" when the email matches `git config user.email`. |
 | FR-READ-6 | Stashes from `git stash list --format=%gd%x1f%gs%x1f%cr` (`parseStashes`): ref, index, branch it was made on, message, age. |
 | FR-READ-7 | Default branch from `git symbolic-ref --short refs/remotes/origin/HEAD` (`origin/` stripped), or none. |
 | FR-READ-8 | Last commit from `git log -1`; `isPushed` is true when `git branch -r --contains HEAD` lists anything or the call fails (unknown counts as pushed, BR-2). |
+| FR-READ-9 | The remote Publish pushes to (`remote`): `git remote`, origin if listed, else the first; read only while the branch has no upstream and is not detached. |
 
 ### 4.3 Branch section
 
 | ID | Requirement |
 |---|---|
-| FR-BR-1 | The branch row: the branch icon (`⎇` on the terminal) and a dropdown (`Select key="branch"`) with the current branch selected, on the left; the sync state on the right (FR-BR-4). Option values: `local:<name>`, `remote:<remote>/<name>`, `detached`. Remote options are labelled `<ref> (remote)`. |
+| FR-BR-1 | The branch row, on its own line at the top of the branch area: the branch icon (`⎇` on the terminal) and a dropdown (`Select key="branch"`) with the current branch selected. Under it, in order: the branch search when open (FR-BR-3), the sync state (FR-BR-4), the remote buttons (FR-REM-1 to 3) and the Sync hint. Option values: `local:<name>`, `remote:<remote>/<name>`, `detached`. Remote options are labelled `<ref> (remote)`. |
 | FR-BR-2 | Picking a local branch runs `git switch <name>`. Picking a remote branch runs `git switch --track <ref>`, creating a local tracking branch, or `git switch <name>` if that local branch exists. Uncommitted changes move with the switch; git's refusal is shown as the error. |
 | FR-BR-3 | When there are more than 64 branches, the dropdown shows the 63 most recent plus **More branches… (n more)**. That opens a search: an Input filters all branches by substring and a second Select (`branch-search`) lists up to 63 matches under a "pick one" prompt row. |
-| FR-BR-4 | Sync state, right of the dropdown: in sync, a green ✓, "Up to date" and a ⤓ fetch button (`fetch`, hotkey `f`); ahead or behind, the **↻ Sync ↓n ↑m** button; no upstream, "Not published" and **↑ Publish**. The upstream's name is no longer shown. |
+| FR-BR-4 | Sync state, a line under the dropdown (`syncState`): "●" and the words in the state's colour, then the upstream dimmed in mono. In sync: green "● Up to date with <upstream>". Ahead and behind: amber "● Diverged from". Behind only: amber "● Behind". Ahead only: blue "● Ahead of". No upstream: dim "● Not published". Detached HEAD: dim "● No branch checked out". |
 
 ### 4.4 Remote actions
 
 | ID | Requirement |
 |---|---|
-| FR-REM-1 | No upstream: **↑ Publish** (`publish`, hotkey `p`) runs `git push -u <origin or first remote> HEAD`. |
-| FR-REM-2 | In sync: the ⤓ fetch button (`f`). |
-| FR-REM-3 | Ahead or behind: **↻ Sync ↓n ↑m** (`sync`, hotkey `s`). Pull, Push and Fetch on their own are in the `⋯` menu (FR-REM-6). |
+| FR-REM-1 | No upstream: **↑ Publish** alone (`publish`, primary, hotkey `p`; Fetch stays in the `⋯` menu) runs `git push -u <origin or first remote> HEAD`. Under it (`syncHint`): "Publish pushes <branch> to <remote> and tracks it from now on.", or "This repository has no remote to publish to." (FR-READ-9). Detached HEAD: **⤓ Fetch** alone. |
+| FR-REM-2 | In sync: **⤓ Fetch** (`fetch`, hotkey `f`), **↓ Pull n** (`pull`, hotkey `l`, `git pull`) and **↑ Push n** (`push`, hotkey `p`), n being behind and ahead (0 in sync). Pull and Push draw dimmed at 0 and still run when pressed. |
+| FR-REM-3 | Ahead or behind: **↻ Sync ↓n ↑m** (`sync`, primary, hotkey `s`), **⤓** (`fetch`, `f`) and **⋯** (`remote-menu`), which opens a card under the row with **Pull only** (`remote-pull`) and **Push only** (`remote-push`). Under them, what Sync will do (`syncHint`): "Sync pulls 1 commit, then pushes your 2.", "Sync pulls n commits." or "Sync pushes your n commits." Pull, Push and Fetch are also in the `⋯` menu (FR-REM-6). |
 | FR-REM-4 | Sync (`syncOnce`) pulls first when behind, re-reads, then pushes when still ahead; it publishes when there is no upstream. Notice: "Synced: pulled n commits, then pushed m." or "Already in sync." |
 | FR-REM-5 | Fetch runs `git fetch --all --prune`. Pull runs `git pull` with the user's own git config deciding merge or rebase. |
-| FR-REM-6 | `⋯` menu, first group: **Pull** (`menu-pull`, `l`, needs an upstream), **Push** (`menu-push`, `p`; publishes when there is no upstream), **Fetch** (`menu-fetch`, `f`), **Pull (rebase)** (`git pull --rebase`, needs an upstream) and **Fetch (prune)** (`git fetch --prune`). |
+| FR-REM-6 | `⋯` menu, first group: **Pull** (`menu-pull`, `l`, needs an upstream), **Push** (`menu-push`, `p`; publishes when there is no upstream), **Fetch** (`menu-fetch`, `f`), **Pull (rebase)** (`git pull --rebase`, needs an upstream) and **Fetch (prune)** (`git fetch --prune`). Hotkeys follow NFR-13. |
 
 ### 4.5 Commit message and generation
 
 | ID | Requirement |
 |---|---|
-| FR-MSG-1 | Three-row Input (`key="message"`, placeholder "Message (Enter to commit)") holding the whole message, subject on the first line. Every change is saved to the draft losslessly (`draftOf`, `messageText`). Enter commits (`submitLabel` "commit"; OPEN-12); a newline is typed as in the prompt box. Under the box: the subject's length against 72 (`n/72`, amber past 72) and ✦. |
-| FR-MSG-2 | **✦** (`generate`, hotkey `g`, under the box on the right) writes the message with `$.model.complete`; while it runs, "Writing a message from your diff…" shows under the box in the accent colour. It describes the staged diff when anything is staged, otherwise the working tree including the content of untracked files. The diff is capped at 40,000 characters and each untracked file at 4,000. |
+| FR-MSG-1 | A row with **COMMIT MESSAGE** and **✦ Generate** right beside it (FR-MSG-2), then a six-row Input (`key="message"`, twice the height it had until 0.4.2, placeholder "Describe your changes") holding the whole message, subject on the first line. Every change is saved to the draft losslessly (`draftOf`, `messageText`). Enter commits (`submitLabel` "commit"; OPEN-12); a newline is typed as in the prompt box. Under the box, only when there is something to say: Generate's progress, or "Subject n/72" in amber once the subject passes 72 characters. |
+| FR-MSG-2 | **✦ Generate** (`generate`, hotkey `g`, right beside the COMMIT MESSAGE label; dimmed on a clean tree, where it says why) writes the message with `$.model.complete`; while it runs, "Writing a message from your diff…" shows under the box in the accent colour. It describes the staged diff when anything is staged, otherwise the working tree including the content of untracked files. The diff is capped at 40,000 characters and each untracked file at 4,000. |
 | FR-MSG-3 | The prompt includes the last 15 commit subjects and the first commitlint config found in the root (`commitlint.config.*`, `.commitlintrc*`), so the result follows the repo's type and scope conventions (BR-4). |
 | FR-MSG-4 | Model and body are configurable (`userConfig.model`: `haiku` default, `sonnet`, `opus`; `userConfig.includeBody`: default true). Settings key: `pluginConfigs["sc-pane@<marketplace>"]`, or `sc-pane@inline` for a local copy. |
 | FR-MSG-5 | The reply is cleaned (code fences and quotes stripped) and split into subject and body (`parseMessage`). API errors and empty replies become error notices. |
@@ -161,10 +162,10 @@ IDs are stable; reference them in commits and tests.
 
 | ID | Requirement |
 |---|---|
-| FR-COM-1 | Primary button: **✓ Commit staged (n)** when something is staged, otherwise **✓ Commit all (n)** (hotkey `c`). Commit all stages everything with `git add -A` first. Commit runs `git commit -F -` with the message on stdin. |
-| FR-COM-2 | Commit refuses with no message, with unresolved conflicts, or with nothing to commit. On a clean tree the button reads **✓ Nothing to commit**; it and ✦ draw dimmed and explain why when pressed. |
+| FR-COM-1 | The main button (`commitLabel`, always `primary`): **Commit n staged** when something is staged, otherwise **Commit all n changes** (hotkey `c`, the only hotkey a desktop shows, NFR-13). Commit all stages everything with `git add -A` first. Commit runs `git commit -F -` with the message on stdin. |
+| FR-COM-2 | Commit refuses with no message, with unresolved conflicts, or with nothing to commit. On a clean tree the button reads **Commit all**, still the main button but dimmed; it and ✦ Generate explain why when pressed. |
 | FR-COM-3 | After a commit the draft is cleared and the notice shows "Committed <sha>: <subject>". |
-| FR-COM-4 | The split button's **▾** (`commit-menu`) opens the commit menu under it: **Commit staged** (refuses when nothing is staged), **Commit all** (stages the unstaged files too, even when something is staged), **Commit & push**, **Commit & sync**, then **Amend last commit** and **Undo last commit** (FR-COM-5). It opens on a clean tree too, for amend and undo. |
+| FR-COM-4 | The split button's **▾** (`commit-menu`), a grey button right beside the commit button, opens the commit menu under it, one list: **Commit all n changes** (`commit-all`; stages the unstaged files too, even when something is staged), **Commit and push** (`commit-push`), **Amend last commit** and **Undo last commit** (FR-COM-5). It opens on a clean tree too, for amend and undo. Commit staged and Commit & sync were dropped in 0.4.0: the main button commits what is staged, and Sync sits above. |
 | FR-COM-5 | Commit menu: **Amend last commit** (`git commit --amend -F -` with the box's message, or `--no-edit` when the box is empty) and **Undo last commit** (`git reset --soft HEAD~1`, confirmed in the question card; changes stay staged and the old subject goes back into the box). Both refuse when the last commit is pushed (BR-2) or there is none. |
 | FR-COM-6 | Before any commit or amend with a message, if `<root>/node_modules/@commitlint/cli/cli.js` exists, the pane runs it with `node`, passing the message on stdin, and refuses on failure, listing the problems. This substitutes for the repo's commit-msg hook, which never fires from the pane. If node or commitlint fails to start, the commit proceeds. |
 
@@ -172,19 +173,19 @@ IDs are stable; reference them in commits and tests.
 
 | ID | Requirement |
 |---|---|
-| FR-CHG-1 | Sections **STAGED** and **CHANGES**, collapsible with ▾/▸, with the count in a pill. Each row (list view): file icon (desktop), file name, folder dimmed as its last two names (`…/a/b`), the row actions, and the coloured status letter last. No line counts. Up to 50 rows per section, then "…and n more". |
-| FR-CHG-2 | Row actions: staged row **−** unstages (`git restore --staged`); unstaged row **↺** discards and **+** stages (`git add --`). On desktop they appear on hover; on the terminal they always show. |
-| FR-CHG-3 | Section actions: Staged **−** unstages all (`git reset -q`); Changes **↺** discards all and **+** stages all (`git add -A`). |
-| FR-CHG-4 | Discard always confirms (BR-1) in the question card above the list (amber border, **Cancel** then the action, right-aligned), which holds one question at a time for the whole tab: a file or all discards, a stash drop, undo. A tracked file is restored with `git restore --worktree --` (the staged version is kept). An untracked file is deleted with `git clean -f --`, and the confirmation says it cannot be undone. Discard all runs `git restore --worktree -- .` and `git clean -fd`, and states how many untracked files will be deleted. |
-| FR-CHG-5 | Clean tree: "No changes. The working tree is clean.", dimmed and centred where the lists would be, whatever the sync state. |
-| FR-CHG-6 | When ahead or behind: **INCOMING** and **OUTGOING** sections listing commits (↓/↑, subject, hash · author · age). Not in the design; kept in its section style, as is STASHES. |
-| FR-CHG-7 | Tree view (top bar `view`): each section lists its files under folder rows. Only folders that hold a changed file directly get a row, nested under the nearest such folder (`fileTree`); root files come last. A folder row: ▸/▾ (`toggle:<section>:dir:<dir>`, collapsed state in `ui.collapsed`), folder icon (desktop), name and file count, and **+** (`stage-dir:<dir>`, `git add -- <dir>`) or **−** (`unstage-dir:<dir>`, `git restore --staged -- <dir>`) on hover. The view is kept in `ui.view`. |
+| FR-CHG-1 | Sections **STAGED** and **CHANGES**, with the count in a pill. The title is a plain heading while the section is open; pressing it collapses the section, and it then reads **▸ STAGED**. Each row (list view): the coloured status letter first (mono, bold), the file name, its folder dimmed as its last two names (`…/a/b`), the row actions, then the line counts (FR-READ-3) as `+a` in green and `−r` in red, each only when non-zero. No file icon. On desktop the row lights under the pointer (`TINT.hover`). Up to 50 rows per section, then "…and n more". |
+| FR-CHG-2 | Row actions, grey buttons (NFR-14): staged row **−** unstages (`git restore --staged`); unstaged row **↺** discards and **+** stages (`git add --`). On desktop they appear on hover, beside the line counts (OPEN-13); on the terminal they always show. |
+| FR-CHG-3 | Section actions, grey buttons always shown on the section's title row: Staged **−** unstages all (`git reset -q`); Changes **↺** discards all and **+** stages all (`git add -A`). |
+| FR-CHG-4 | Discard always confirms (BR-1) in the question card above the list (amber border, the question in the text colour, **Cancel** then the action, right-aligned), which holds one question at a time for the whole tab: a file or all discards, a stash drop, undo. A tracked file ("Discard changes to <name>? This cannot be undone.") is restored with `git restore --worktree --` (the staged version is kept). An untracked file is deleted with `git clean -f --`, and the confirmation says it cannot be undone. Discard all runs `git restore --worktree -- .` and `git clean -fd`, and states how many untracked files will be deleted. |
+| FR-CHG-5 | Clean tree (`CleanTree`): a **CHANGES** heading with a 0 pill, then centred a green tick (an `Svg` on desktop, ✓ on the terminal) and "Working tree clean" in semibold on one row, and "Nothing to commit. Edits you make will show up here." dimmed under them. When the branch is also ahead or behind, the heading and the tick row alone, at the left. |
+| FR-CHG-6 | When ahead or behind: **INCOMING** and **OUTGOING** sections after the changes (or the clean row) and before STASHES. Each commit takes two lines beside its ↓ (blue) or ↑ (dimmed): the subject, then the hash in mono · author · a short age ("12m ago", `ageAgo`), dimmed. |
+| FR-CHG-7 | Tree view, chosen in the `⋯` menu (**View as tree** / **View as list**, `view`): each section lists its files under folder rows. Only folders that hold a changed file directly get a row, nested under the nearest such folder (`fileTree`); root files come last. A folder row: ▸/▾ (`toggle:<section>:dir:<dir>`, collapsed state in `ui.collapsed`), folder icon (desktop), name and file count, and **+** (`stage-dir:<dir>`, `git add -- <dir>`) or **−** (`unstage-dir:<dir>`, `git restore --staged -- <dir>`) on hover. The view is kept in `ui.view`. |
 
 ### 4.8 `⋯` menu
 
 | ID | Requirement |
 |---|---|
-| FR-MENU-1 | `⋯` toggles a dropdown card under the top bar, right-aligned, in three groups: remote (FR-REM-6), stash (FR-STA-1, FR-STA-2), and **Branches…** (`more-branch`), which swaps the list for the branch commands (FR-BOP-*) plus **‹ Back**. The card is drawn in the flow, not over the content (OPEN-9). |
+| FR-MENU-1 | `⋯` toggles a dropdown card under the top bar, right-aligned, in four groups: remote (FR-REM-6), stash (FR-STA-1, FR-STA-2), **Branches…** (`more-branch`), which swaps the list for the branch commands (FR-BOP-*) plus **‹ Back**, and **View as tree** / **View as list** (`view`, FR-CHG-7). The card is drawn in the flow, not over the content (OPEN-9). |
 | FR-MENU-2 | Commands that need input replace the menu with a form card (`ui.prompt`): a title, a Select and/or Input as needed, then **Cancel** and the primary action. Enter in the Input submits. |
 | FR-MENU-3 | Commands that cannot run draw dimmed and explain why when pressed (for example "Nothing is staged.", "There are no stashes yet."). |
 
@@ -194,7 +195,7 @@ IDs are stable; reference them in commits and tests.
 |---|---|
 | FR-STA-1 | `⋯` menu, stash group: **Stash all changes** (`stash-untracked`, `--include-untracked`), **Stash tracked changes** (`stash-push`, `git stash push`), **Stash staged only** (`stash-staged`, `--staged`, git 2.35+). Each opens a form with an optional message (`-m`). They refuse when there is nothing of that kind to stash. |
 | FR-STA-2 | **Apply latest stash** and **Pop latest stash** act on `stash@{0}`. |
-| FR-STA-3 | A **STASHES (n)** section appears when stashes exist: ref, message, "on <branch> · <age>", with **Apply**, **Pop** and **Drop** per row (hover-revealed on desktop). Drop confirms in the question card (FR-CHG-4). |
+| FR-STA-3 | A **STASHES (n)** section appears when stashes exist, two lines per stash: its message, then its ref in mono · age, dimmed; **Apply**, **Pop** and **Drop** per row (grey buttons, hover-revealed on desktop). Drop confirms in the question card (FR-CHG-4). |
 | FR-STA-4 | A restore that hits conflicts reports "restored with conflicts: resolve the files marked !. The stash was kept." |
 
 ### 4.10 Branch operations (`⋯` → Branches…)
@@ -246,6 +247,8 @@ IDs are stable; reference them in commits and tests.
 | NFR-10 | A state atom is read and written only in the file that declares it: all atoms live in `hooks/store.ts`, and other files call its functions. | The validator cannot follow an atom imported from another file and refuses the `read`/`update`. |
 | NFR-11 | No variable or parameter other than the register argument is named `on`; handler bundles are named `actions`. | Precaution, not tested: the validator expects `on` only as `on("<event>", hook)`. |
 | NFR-12 | Optional elements are chosen by surface, not by their presence in the table: no `Svg` on the terminal, no `Input` or `Select` on mobile (`toKit`). | The engine completes every table with stand-ins that draw nothing, so a presence check drew no ⎇ or ✓ on the terminal. |
+| NFR-13 | Hotkeys go through `shortcut(kit, key)`: set everywhere but the desktop. Only Commit's `c` is set on every surface. | A desktop draws every hotkey as a key cap beside its button; the design shows one for Commit alone, and the caps beside ↻, ⋯, ✦ and Publish cluttered the pane. |
+| NFR-14 | Secondary buttons (↻, ⋯, ▾, ✕, section and row actions, stash actions) take `plain={plainOnTerminal(kit)}`: the desktop's grey button, the bare label on the terminal. Tabs and menu items stay `plain` everywhere. | A desktop draws `plain` as text with no fill; the design draws these as grey buttons, and on the terminal `[ ↻ ]` crowds a dense list. |
 
 ## 7. Testing and verification
 
@@ -268,19 +271,20 @@ Current tests (all pass, each loops over the desktop and terminal surfaces where
 5. FR-CHG-7 the tree view nests folders that hold changes and lists root files last
 6. FR-GR-1 to 9 the Graph tab walks the chosen refs and acts on a commit opened under its row after asking
 7. FR-STA-1 the ⋯ menu stashes, with or without new files, and a message
-8. FR-STA-3 the Stashes section applies, pops, and drops only after confirming
+8. FR-STA-3 the Stashes section applies, pops, and drops only after confirming (two-line rows)
 9. FR-BOP-1 to 6 branch commands: create from a base, rename, merge, and delete with a second ask when unmerged
 10. FR-COM-5 amend and undo refuse a pushed commit and work on an unpushed one
-11. FR-CHG-1 FR-MSG-2 shows changes and commits a generated message
+11. FR-CHG-1 FR-MSG-2 shows changes and commits a generated message (diverged state line and Sync hint, Generate on the COMMIT MESSAGE row, section collapse, status letter first, line counts, short ages, subject length past 72)
 12. FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control and /sc-pane-graph on Graph
 13. FR-COM-2 refuses to commit without a message
 14. FR-CHG-4 discards only after the question card is confirmed
-15. FR-REM-4 sync pulls first, then pushes what is still ahead (also Push from the ⋯ menu, and ✕ on the status line)
-16. FR-CHG-5 a clean, synced tree shows the empty state and dims commit
-17. FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu commits all
-18. FR-CHG-7 the tree view groups changes by folder and stages a folder at once
-19. FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent ones and searches the rest
-20. FR-BR-1 FR-BR-2 lists local and remote branches and switches between them
+15. FR-REM-4 sync pulls first, then pushes what is still ahead (also the clean heading and row beside commits, Pull only / Push only beside Sync, Push from the ⋯ menu, and the status line's ✓ and grey ✕)
+16. FR-CHG-5 FR-BR-4 a clean, synced tree shows the empty state, Fetch, Pull and Push, and dims commit (also Pull and Push dimmed at 0, the dimmed main button and grey ▾, NFR-13 hotkeys and NFR-14 button style per surface, and no `--numstat` read on a clean tree)
+17. FR-BR-4 FR-REM-1 FR-READ-9 a branch with no upstream reads Not published, says where Publish pushes, and publishes
+18. FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu lists its four items and commits all
+19. FR-CHG-7 the tree view groups changes by folder and stages a folder at once (view chosen in the ⋯ menu)
+20. FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent ones and searches the rest
+21. FR-BR-1 FR-BR-2 lists local and remote branches and switches between them
 
 Pure helpers are imported in tests from their modules (`hooks/helpers/lanes`, `parse`, `text`, `branches`, `tree`), not from `register.tsx`.
 
@@ -299,8 +303,11 @@ Real-data replay: capture real `git` output from a large repository (100+ remote
 | OPEN-5 | Esc does not close the `⋯` menu (Esc belongs to the pane frame); use `⋯` or Close. | Known |
 | OPEN-6 | No abort for a merge, cherry-pick or revert that stopped on conflicts. | Not built |
 | OPEN-7 | Repository hooks other than commit-msg (pre-commit, pre-push) never run from the pane. | Engine rule (NFR-7) |
-| OPEN-8 | The 5 s refresh runs several git commands (two fewer since 0.2.0, FR-READ-3); on very large repositories this may need throttling. | Not measured |
-| OPEN-9 | The design's dropdowns (`⋯`, commit ▾) overlay the content; here they are cards in the flow that push the content down. An absolutely positioned Box could overlay them, but its cell offsets on desktop are unverified. | Known |
+| OPEN-8 | The 5 s refresh runs several git commands, plus up to two `--numstat` reads while there are tracked changes (FR-READ-3); on very large repositories this may need throttling. | Not measured |
+| OPEN-9 | The design's dropdowns (`⋯`, commit ▾, ⋯ beside Sync) overlay the content; here they are cards in the flow that push the content down. An absolutely positioned Box could overlay them, but its cell offsets on desktop are unverified. | Known |
 | OPEN-10 | The design pins the status line to the pane's bottom; the engine scrolls the whole pane, so it sits under the commit button where it stays in view (FR-PANE-5). | Engine limit |
-| OPEN-11 | Desktop Buttons are native: the design's filled white commit button, outlined Sync button, icons inside buttons and amber confirm button are drawn as the desktop's own primary and plain buttons with text glyphs. Translucent grounds (`TINT`) and `borderStyle="round"` cards need a live check on desktop. | Needs live check |
-| OPEN-12 | The design commits on Ctrl+Enter; the engine's Input submits on Enter and reports no modifiers, so Enter commits. | Engine limit |
+| OPEN-11 | Desktop Buttons are native: the design's accent-filled commit and Sync buttons, outlined Fetch, Pull and Push, icons inside buttons and amber confirm button are drawn as the desktop's own primary and plain buttons with text glyphs. The design's dividers between areas are single-side borders, which a Box cannot draw; the areas are set apart by spacing (`gap="lg"`). Translucent grounds (`TINT`) and `borderStyle="round"` cards need a live check on desktop. | Needs live check |
+| OPEN-12 | The engine's Input draws a submit button beside the field (`submitLabel`, "submit" when left out), so a **commit** button sits beside the message box that the design does not have; it can only be renamed. The boards of 7 December 2026 draw that button under the field; the engine draws it beside the field, so the pane cannot follow them there. The engine's types say it is "drawn beside the field while it has focus", but on desktop it shows with the field unfocused too (seen 7 December 2026), so a button of the plugin's own under the field would always sit beside a second one. Generate sits on the COMMIT MESSAGE row, as the boards draw it. Enter commits, where the older canvas used Ctrl+Enter: the Input reports no modifiers. | Engine limit |
+| OPEN-13 | The design swaps a row's line counts for its actions on hover. A hover can reveal a Box but not hide one, and covering the counts would need the pane's background colour, which has no theme key; so the actions appear beside the counts. | Engine limit |
+| OPEN-14 | The design stretches the branch picker and the commit button to the pane's width and sets Fetch, Pull and Push in three equal columns. Native buttons and Selects keep their own width, so they sit at the left. Whether a stretched Box can widen them is unverified. | Needs live check |
+| OPEN-15 | The commit menu board also shows **Save message as draft**. It is not built: the box saves the message as it is typed and keeps it across reloads (FR-MSG-1, section 3.3), so the item would do nothing. The board should drop it. | Design to change |

@@ -1,8 +1,8 @@
 import type { Kit, OnPress } from '../../types'
-import { CountPill, HoverActions } from '../common'
+import { CountPill } from '../common'
 
-// A collapsible section's title row: ▾/▸ and the title, its count in a pill, and the section's actions on the
-// right, revealed on hover where the pointer is reported.
+// A collapsible section's title row: the title (pressing it collapses the section, and ▸ then marks it closed),
+// its count in a pill, and the section's actions on the right, always shown as the design draws them.
 export function SectionHeader(props: {
   kit: Kit
   id: string
@@ -19,14 +19,14 @@ export function SectionHeader(props: {
       <Box flexDirection="row" gap="sm" alignItems="center">
         <Button
           key={`toggle:${props.id}`}
-          label={`${props.isOpen ? '▾' : '▸'} ${props.title.toUpperCase()}`}
+          label={props.isOpen ? props.title.toUpperCase() : `▸ ${props.title.toUpperCase()}`}
           plain
           dimColor
           onPress={props.onToggle}
         />
         <CountPill kit={props.kit} count={props.count} />
       </Box>
-      {props.actions ? <HoverActions kit={props.kit}>{props.actions}</HoverActions> : null}
+      {props.actions ?? null}
     </Box>
   )
 }

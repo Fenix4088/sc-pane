@@ -53,6 +53,12 @@ export const ICON = {
 // sit on light and dark themes alike. The terminal draws those parts without a ground.
 // `hover` lights a file row under the pointer.
 export const TINT = { neutral: '#8A8A8A33', selected: '#5AA2FF1F', hover: '#8A8A8A1F' }
+// The solid ground of a dropdown that floats over the content (the ⋯ menu on desktop, OPEN-9): no theme key names
+// the pane's background, so this is the design's dark dropdown fill and reads in the dark theme only.
+export const MENU_GROUND = '#1E1F23'
+// Divides the groups of a menu on desktop, repeated past the card's width and cut at its edge (a Box has no
+// one-sided border).
+export const RULE = '─'
 // The text on a filled ref pill, dark on every lane tone.
 export const ON_TONE = '#141414'
 

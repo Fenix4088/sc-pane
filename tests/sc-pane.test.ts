@@ -332,7 +332,7 @@ test('FR-GR-1 to 9 the Graph tab walks the chosen refs and acts on a commit open
   }
 })
 
-test('FR-STA-1 the ⋯ menu stashes, with or without new files, and a message', async ($, on) => {
+test('FR-STA-1 FR-MENU-1 the ⋯ menu floats over the content on desktop and stashes, with or without new files, and a message', async ($, on) => {
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
 
@@ -342,8 +342,30 @@ test('FR-STA-1 the ⋯ menu stashes, with or without new files, and a message', 
     await ui.press({ key: 'refresh' })
 
     await ui.press({ key: 'more' })
-    expect((await ui.find({ key: 'stash-untracked' }))?.text).toBe('Stash all changes')
+    expect((await ui.find({ key: 'stash-untracked' }))?.props.label).toBe('Stash all changes')
+    // Desktop: the card leaves the flow, on a solid ground, and comes after the content it covers. Terminal: in
+    // the flow, above the branch picker.
+    const card = await ui.find({ key: 'floating-menu' })
+    const drawn = JSON.stringify(await ui.drawn())
+    if (surface === 'desktop') {
+      expect(card?.props.position).toBe('absolute')
+      expect(card?.props.top).toBe(0)
+      expect(card?.props.right).toBe(0)
+      expect(card?.props.backgroundColor).toBe('#1E1F23')
+      expect(drawn.indexOf('"key":"stash-untracked"')).toBeGreaterThan(drawn.indexOf('"key":"toggle:changes"'))
+      // A set width and a rule between each of the four groups; each command is its bare label.
+      expect(typeof card?.props.width).toBe('number')
+      expect(drawn.match(/"─+"/g)?.length).toBe(3)
+      expect((await ui.find({ key: 'stash-untracked' }))?.text).toBe('Stash all changes')
+    } else {
+      expect(card).toBeUndefined()
+      expect(drawn.indexOf('"key":"stash-untracked"')).toBeLessThan(drawn.indexOf('"key":"branch"'))
+      expect(drawn.includes('─────')).toBe(false)
+      expect((await ui.find({ key: 'stash-untracked' }))?.text).toBe('Stash all changes')
+    }
     await ui.press({ key: 'stash-push' })
+    // A form stays in the flow on every surface.
+    expect(await ui.find({ key: 'floating-menu' })).toBeUndefined()
     await ui.input({ key: 'prompt-text', text: 'wip login', kind: 'change' })
     await ui.press({ key: 'prompt-go' })
     expect(ran(calls, 'stash')).toEqual([['push', '-m', 'wip login']])
@@ -525,6 +547,7 @@ test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($
     expect(drawn.indexOf('"key":"generate"') > 0 && drawn.indexOf('"key":"generate"') < drawn.indexOf('"key":"message"')).toBe(true)
     expect((await ui.find({ key: 'message' }))?.props.placeholder).toBe('Describe your changes')
     expect((await ui.find({ key: 'message' }))?.props.rows).toBe(6)
+    expect((await ui.find({ key: 'message' }))?.props.submitLabel).toBe('↵')
     expect((await ui.find({ key: 'commit' }))?.text).toBe('Commit 1 staged')
     expect((await ui.find({ key: 'commit' }))?.props.variant).toBe('primary')
     expect(await ui.find({ key: 'toggle:staged' })).toBeDefined()
@@ -764,8 +787,8 @@ test('FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu li
     // Commit all stages the unstaged files too, although something is staged.
     await ui.input({ key: 'message', text: 'chore: everything', kind: 'change' })
     await ui.press({ key: 'commit-menu' })
-    expect((await ui.find({ key: 'commit-all' }))?.text).toBe('Commit all 3 changes')
-    expect((await ui.find({ key: 'commit-push' }))?.text).toBe('Commit and push')
+    expect((await ui.find({ key: 'commit-all' }))?.props.label).toBe('Commit all 3 changes')
+    expect((await ui.find({ key: 'commit-push' }))?.props.label).toBe('Commit and push')
     expect(await ui.find({ key: 'commit-undo' })).toBeDefined()
     expect(await ui.find({ key: 'commit-staged' })).toBeUndefined()
     expect(await ui.find({ key: 'commit-sync' })).toBeUndefined()
@@ -788,7 +811,7 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
 
     // List or tree is chosen in the ⋯ menu.
     await ui.press({ key: 'more' })
-    expect((await ui.find({ key: 'view' }))?.text).toBe('View as tree')
+    expect((await ui.find({ key: 'view' }))?.props.label).toBe('View as tree')
     await ui.press({ key: 'view' })
     expect(await ui.find({ key: 'view' })).toBeUndefined()
     expect(await ui.find({ key: 'toggle:changes:dir:notes' })).toBeDefined()
@@ -803,7 +826,7 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
 
     // The view is session state: put the list back for the next surface.
     await ui.press({ key: 'more' })
-    expect((await ui.find({ key: 'view' }))?.text).toBe('View as list')
+    expect((await ui.find({ key: 'view' }))?.props.label).toBe('View as list')
     await ui.press({ key: 'view' })
     expect(await ui.find({ key: 'toggle:changes:dir:notes' })).toBeUndefined()
     await ui.unmount()

@@ -51,3 +51,12 @@ export function rewriteBlock(repo: Repo): string | null {
 
   return null
 }
+
+// A dropdown's width in cells on desktop, from its longest label, so the rules between its groups have an edge to
+// stop at. A cell is about the width of a "0", wider than the average letter; six more hold the button's own
+// padding, the card's, and some room at the end.
+export function menuWidth(labels: readonly string[]): number {
+  const longest = Math.max(0, ...labels.map(label => label.length))
+
+  return Math.ceil(longest * 0.86) + 6
+}

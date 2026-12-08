@@ -6,7 +6,7 @@ import { branchOptions, pickerOptions, searchOptions } from '../../helpers/branc
 import { plural, printable } from '../../helpers/text'
 import { shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { Icon, MenuCard, MenuGroup, MenuItem } from '../common'
+import { Icon, MenuCard } from '../common'
 
 export type BranchActions = {
   pick: (value: string) => void
@@ -160,12 +160,16 @@ function RemoteMenu(props: Props) {
   const { kit, actions } = props
 
   return (
-    <MenuCard kit={kit} isWide>
-      <MenuGroup kit={kit}>
-        <MenuItem kit={kit} id="remote-pull" label="Pull only" onPress={actions.pull} />
-        <MenuItem kit={kit} id="remote-push" label="Push only" onPress={actions.push} />
-      </MenuGroup>
-    </MenuCard>
+    <MenuCard
+      kit={kit}
+      groups={[
+        [
+          { id: 'remote-pull', label: 'Pull only', onPress: actions.pull },
+          { id: 'remote-push', label: 'Push only', onPress: actions.push },
+        ],
+      ]}
+      isWide
+    />
   )
 }
 

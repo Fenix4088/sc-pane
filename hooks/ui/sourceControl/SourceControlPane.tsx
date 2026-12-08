@@ -253,7 +253,23 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
   }
   const question = asked ? questionOf(asked) : null
 
-  // Sections sit further apart than the rows inside them, where the design draws a divider.
+  // On desktop the ⋯ menu's lists float over the content instead of pushing it down; a form, and every menu on
+  // the terminal, stays in the flow (OPEN-9).
+  const isMenuFloating = kit.isDesktop && ui.prompt === null
+  const moreMenu = (
+    <MoreMenu
+      kit={kit}
+      repo={repo}
+      group={ui.more}
+      prompt={ui.prompt}
+      view={ui.view}
+      isFloating={isMenuFloating}
+      actions={more}
+    />
+  )
+
+  // Sections sit further apart than the rows inside them, where the design draws a divider. Everything under the
+  // top bar is one Box, so a floating menu can be its last child: placed at its top, painted over the rest.
   return (
     <Box flexDirection="column" gap="lg">
       <TopBar kit={kit} tab="changes" actions={tabs}>
@@ -266,64 +282,74 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
           onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null })}
         />
       </TopBar>
-      <MoreMenu kit={kit} repo={repo} group={ui.more} prompt={ui.prompt} view={ui.view} actions={more} />
-      <BranchSection
-        kit={kit}
-        repo={repo}
-        filter={typeof ui.branchFilter === 'string' ? ui.branchFilter : null}
-        isRemoteMenuOpen={ui.menu === 'remote' && isOutOfSync}
-        actions={branch}
-      />
-      <CommitSection
-        kit={kit}
-        repo={repo}
-        draft={draft}
-        isGenerating={isGenerating}
-        isMenuOpen={ui.menu === 'commit'}
-        actions={commit}
-      />
-      {toast}
-      {question && (
-        <ConfirmCard
+      <Box flexDirection="column" gap="lg">
+        {!isMenuFloating && moreMenu}
+        <BranchSection
           kit={kit}
-          text={question.text}
-          confirmKey={question.confirmKey}
-          cancelKey={question.cancelKey}
-          confirmLabel={question.label}
-          onConfirm={confirmAsked()}
-          onCancel={cancel}
+          repo={repo}
+          filter={typeof ui.branchFilter === 'string' ? ui.branchFilter : null}
+          isRemoteMenuOpen={ui.menu === 'remote' && isOutOfSync}
+          actions={branch}
         />
-      )}
-      {hasChanges ? (
-        <Changes kit={kit} staged={repo.staged} unstaged={repo.unstaged} collapsed={ui.collapsed} isTree={isTree} actions={changes} />
-      ) : (
-        <CleanTree kit={kit} isCompact={isOutOfSync} />
-      )}
-      {isOutOfSync && (
-        <Box flexDirection="column" gap="sm">
-          <CommitList
+        <CommitSection
+          kit={kit}
+          repo={repo}
+          draft={draft}
+          isGenerating={isGenerating}
+          isMenuOpen={ui.menu === 'commit'}
+          actions={commit}
+        />
+        {toast}
+        {question && (
+          <ConfirmCard
             kit={kit}
-            id="incoming"
-            title="Incoming"
-            count={repo.behind}
-            commits={repo.incoming}
-            direction="in"
-            isOpen={isOpen('incoming')}
-            onToggle={toggle('incoming')}
+            text={question.text}
+            confirmKey={question.confirmKey}
+            cancelKey={question.cancelKey}
+            confirmLabel={question.label}
+            onConfirm={confirmAsked()}
+            onCancel={cancel}
           />
-          <CommitList
+        )}
+        {hasChanges ? (
+          <Changes
             kit={kit}
-            id="outgoing"
-            title="Outgoing"
-            count={repo.ahead}
-            commits={repo.outgoing}
-            direction="out"
-            isOpen={isOpen('outgoing')}
-            onToggle={toggle('outgoing')}
+            staged={repo.staged}
+            unstaged={repo.unstaged}
+            collapsed={ui.collapsed}
+            isTree={isTree}
+            actions={changes}
           />
-        </Box>
-      )}
-      <Stashes kit={kit} stashes={repo.stashes} isOpen={isOpen('stashes')} actions={stashes} />
+        ) : (
+          <CleanTree kit={kit} isCompact={isOutOfSync} />
+        )}
+        {isOutOfSync && (
+          <Box flexDirection="column" gap="sm">
+            <CommitList
+              kit={kit}
+              id="incoming"
+              title="Incoming"
+              count={repo.behind}
+              commits={repo.incoming}
+              direction="in"
+              isOpen={isOpen('incoming')}
+              onToggle={toggle('incoming')}
+            />
+            <CommitList
+              kit={kit}
+              id="outgoing"
+              title="Outgoing"
+              count={repo.ahead}
+              commits={repo.outgoing}
+              direction="out"
+              isOpen={isOpen('outgoing')}
+              onToggle={toggle('outgoing')}
+            />
+          </Box>
+        )}
+        <Stashes kit={kit} stashes={repo.stashes} isOpen={isOpen('stashes')} actions={stashes} />
+        {isMenuFloating && moreMenu}
+      </Box>
     </Box>
   )
 }

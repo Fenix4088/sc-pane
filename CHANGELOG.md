@@ -4,6 +4,9 @@ Versions follow [semantic versioning](https://semver.org). Bump `version` in `.c
 
 ## Unreleased
 
+- On desktop the ⋯ menu draws a rule between its groups.
+- On desktop the ⋯ menu floats over the pane instead of pushing the branch and commit areas down. Its forms, the commit ▾ menu, the ⋯ beside Sync and every menu on the terminal still open in place.
+- The message box's own button (drawn by Claude Code beside every text field) reads ↵ instead of "commit", so it no longer looks like a second Commit button.
 - The message box is six rows tall, twice its earlier height.
 - ✦ Generate moved up beside the COMMIT MESSAGE label; the line under the message box shows only while Generate runs or the subject is too long.
 - Source Control matches the updated canvas (six boards). Secondary buttons (↻, ⋯, ▾, ✕, section and row actions) are grey buttons on desktop. The state line under the branch is coloured as a whole ("● Up to date with", "● Diverged from") with the upstream dimmed; Pull 0 and Push 0 draw dimmed.

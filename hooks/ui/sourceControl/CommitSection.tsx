@@ -5,7 +5,7 @@ import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT, SUBJECT_LIMIT } fro
 import { messageText, plural } from '../../helpers/text'
 import { rewriteBlock, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { MenuCard, MenuGroup, MenuItem } from '../common'
+import { MenuCard, type MenuEntry } from '../common'
 
 export type CommitActions = {
   editMessage: (value: string) => void
@@ -81,7 +81,9 @@ function MessageBox(props: Props) {
           rows={6}
           placeholder={MESSAGE_PLACEHOLDER}
           value={messageText(draft)}
-          submitLabel="commit"
+          // The engine draws this beside the field and offers no way to hide it; ↵ says it is the Enter key's
+          // action, so it does not read as a second Commit button (OPEN-12).
+          submitLabel="↵"
           onInput={actions.editMessage}
           onSubmit={actions.submitMessage}
         />
@@ -138,33 +140,27 @@ function CommitMenu(props: Props) {
   const total = repo.staged.length + repo.unstaged.length
   const blocked = rewriteBlock(repo)
   const unlessClean = (press: OnPress) => (total > 0 ? press : actions.tell(NOTHING_TO_COMMIT))
+  const commands: MenuEntry[] = [
+    {
+      id: 'commit-all',
+      label: total > 0 ? `Commit all ${plural(total, 'change')}` : 'Commit all',
+      isBlocked: total === 0,
+      onPress: unlessClean(actions.commitAll),
+    },
+    { id: 'commit-push', label: 'Commit and push', isBlocked: total === 0, onPress: unlessClean(actions.commitAndPush) },
+    {
+      id: 'commit-amend',
+      label: 'Amend last commit',
+      isBlocked: blocked !== null,
+      onPress: blocked ? actions.tell(blocked) : actions.amend,
+    },
+    {
+      id: 'commit-undo',
+      label: 'Undo last commit',
+      isBlocked: blocked !== null,
+      onPress: blocked ? actions.tell(blocked) : actions.askUndo,
+    },
+  ]
 
-  return (
-    <MenuCard kit={kit} isWide>
-      <MenuGroup kit={kit}>
-        <MenuItem
-          kit={kit}
-          id="commit-all"
-          label={total > 0 ? `Commit all ${plural(total, 'change')}` : 'Commit all'}
-          isBlocked={total === 0}
-          onPress={unlessClean(actions.commitAll)}
-        />
-        <MenuItem kit={kit} id="commit-push" label="Commit and push" isBlocked={total === 0} onPress={unlessClean(actions.commitAndPush)} />
-        <MenuItem
-          kit={kit}
-          id="commit-amend"
-          label="Amend last commit"
-          isBlocked={blocked !== null}
-          onPress={blocked ? actions.tell(blocked) : actions.amend}
-        />
-        <MenuItem
-          kit={kit}
-          id="commit-undo"
-          label="Undo last commit"
-          isBlocked={blocked !== null}
-          onPress={blocked ? actions.tell(blocked) : actions.askUndo}
-        />
-      </MenuGroup>
-    </MenuCard>
-  )
+  return <MenuCard kit={kit} groups={[commands]} isWide />
 }

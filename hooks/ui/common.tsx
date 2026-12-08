@@ -1,8 +1,8 @@
 // Components both tabs use. Components never receive `$` (the validator refuses `$` in props):
 // they get data, the element kit and ready-made handlers from the container that draws them.
 import type { Notice, PaneUi } from '../../types'
-import { TINT, TONE } from '../constants'
-import { plainOnTerminal, shortcut, svg } from '../helpers/view'
+import { MENU_GROUND, RULE, TINT, TONE } from '../constants'
+import { menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
 export type TabActions = { showChanges: OnPress; showGraph: OnPress }
@@ -91,43 +91,93 @@ export function ConfirmCard(props: {
   )
 }
 
-// A dropdown's card: a rounded frame holding its items, drawn in the flow under the button that opened it.
-export function MenuCard(props: { kit: Kit; isWide?: boolean; children?: JSX.Children }) {
+// One command in a dropdown: dimmed when it cannot run, and then pressing it says why (FR-MENU-3).
+export type MenuEntry = { id: string; label: string; hotkey?: string; isBlocked?: boolean; onPress: OnPress }
+
+type MenuCardProps = { kit: Kit; groups: MenuEntry[][]; isWide?: boolean; isFloating?: boolean }
+
+// A dropdown's card: a rounded frame holding its groups of commands, in the flow under the button that opened it or
+// floating over the content (FR-MENU-1). On desktop a rule parts the groups; it is cut at the card's edge, so a
+// card that does not span its area takes a set width. On the terminal a blank row parts them. Floating, the card
+// leaves the flow and covers what is under it: the engine paints a floating Box over what comes before it, so it
+// must be the last child of the Box it is placed against, and it needs a solid ground (OPEN-9).
+export function MenuCard(props: MenuCardProps) {
   const { Box } = props.kit
+  const { isDesktop } = props.kit
+  const width = menuWidth(props.groups.flat().map(entry => entry.label))
+  const groups = props.groups.flatMap((group, index) => [
+    ...(isDesktop && index > 0 ? [<MenuRule kit={props.kit} width={width} />] : []),
+    <Box flexDirection="column">
+      {group.map(entry => (
+        <MenuButton kit={props.kit} entry={entry} />
+      ))}
+    </Box>,
+  ])
+
+  if (props.isFloating) {
+    return (
+      <Box
+        key="floating-menu"
+        position="absolute"
+        top={0}
+        right={0}
+        width={width}
+        flexDirection="column"
+        gap="xs"
+        borderStyle="round"
+        borderDimColor
+        backgroundColor={MENU_GROUND}
+        paddingX={1}
+        paddingY="xs"
+      >
+        {groups}
+      </Box>
+    )
+  }
 
   return (
     <Box
+      width={isDesktop && !props.isWide ? width : undefined}
       flexDirection="column"
-      gap="md"
+      gap={isDesktop ? 'xs' : 'md'}
       borderStyle="round"
       borderDimColor
       paddingX={1}
+      paddingY={isDesktop ? 'xs' : undefined}
       alignSelf={props.isWide ? undefined : 'flex-end'}
     >
-      {props.children}
+      {groups}
     </Box>
   )
 }
 
-// One group of a dropdown; groups are set apart as the design's dividers set them.
-export function MenuGroup(props: { kit: Kit; children?: JSX.Children }) {
-  const { Box } = props.kit
+// The line between two groups on desktop: a dim rule cut at the card's edge (a Box has no one-sided border).
+function MenuRule(props: { kit: Kit; width: number }) {
+  const { Box, Text } = props.kit
 
-  return <Box flexDirection="column">{props.children}</Box>
+  return (
+    <Box overflow="hidden">
+      <Text mono dimColor wrap="clip">
+        {RULE.repeat(props.width * 2)}
+      </Text>
+    </Box>
+  )
 }
 
-// A command in a dropdown: dimmed when it cannot run, and then pressing it says why (FR-MENU-3).
-export function MenuItem(props: { kit: Kit; id: string; label: string; hotkey?: string; isBlocked?: boolean; onPress: OnPress }) {
+// A command: the app's plain button, as wide as its label. Its hover cannot be stretched to the row: a label
+// padded to the row's width is cut by the app with an ellipsis (OPEN-16).
+function MenuButton(props: { kit: Kit; entry: MenuEntry }) {
   const { Button } = props.kit
+  const { entry } = props
 
   return (
     <Button
-      key={props.id}
-      label={props.label}
+      key={entry.id}
+      label={entry.label}
       plain
-      hotkey={props.hotkey ? shortcut(props.kit, props.hotkey) : undefined}
-      dimColor={props.isBlocked === true}
-      onPress={props.onPress}
+      hotkey={entry.hotkey ? shortcut(props.kit, entry.hotkey) : undefined}
+      dimColor={entry.isBlocked === true}
+      onPress={entry.onPress}
     />
   )
 }

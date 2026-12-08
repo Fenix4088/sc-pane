@@ -4,7 +4,7 @@ import type { MoreMenu as MoreGroup, PaneUi, Prompt, Repo } from '../../../types
 import { PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
 import { branchOptions, defaultBase, pickerOptions } from '../../helpers/branches'
 import type { BranchOption, Kit, OnPress, StashMode } from '../../types'
-import { MenuCard, MenuGroup, MenuItem } from '../common'
+import { MenuCard, type MenuEntry } from '../common'
 
 export type MoreActions = {
   open: (group: MoreGroup | null) => OnPress
@@ -31,6 +31,8 @@ type Props = {
   group: MoreGroup | null
   prompt: Prompt | null
   view: PaneUi['view']
+  // The command lists float over the content (desktop); a form always sits in the flow.
+  isFloating?: boolean
   actions: MoreActions
 }
 
@@ -59,67 +61,46 @@ function MainCommands(props: Props) {
   const noUpstream = actions.tell('This branch has no upstream yet: publish it first.')
   const hasStaged = repo.staged.length > 0
   const stashPrompt = (mode: StashMode) => actions.openPrompt({ kind: 'stash', text: '', choice: mode })
+  const remote: MenuEntry[] = [
+    { id: 'menu-pull', label: 'Pull', hotkey: 'l', isBlocked: !repo.upstream, onPress: repo.upstream ? actions.pull : noUpstream },
+    { id: 'menu-push', label: 'Push', hotkey: 'p', onPress: actions.push },
+    { id: 'menu-fetch', label: 'Fetch', hotkey: 'f', onPress: actions.fetch },
+    {
+      id: 'remote-pull-rebase',
+      label: 'Pull (rebase)',
+      isBlocked: !repo.upstream,
+      onPress: repo.upstream ? actions.pullRebase : noUpstream,
+    },
+    { id: 'remote-fetch-prune', label: 'Fetch (prune)', onPress: actions.fetchPrune },
+  ]
+  const stash: MenuEntry[] = [
+    { id: 'stash-untracked', label: STASH_LABEL.untracked, onPress: stashPrompt('untracked') },
+    { id: 'stash-push', label: STASH_LABEL.tracked, onPress: stashPrompt('tracked') },
+    {
+      id: 'stash-staged',
+      label: STASH_LABEL.staged,
+      isBlocked: !hasStaged,
+      onPress: hasStaged ? stashPrompt('staged') : actions.tell('Nothing is staged.'),
+    },
+    {
+      id: 'stash-apply-latest',
+      label: 'Apply latest stash',
+      isBlocked: !latest,
+      onPress: latest ? actions.restoreLatest(latest, false) : noStash,
+    },
+    {
+      id: 'stash-pop-latest',
+      label: 'Pop latest stash',
+      isBlocked: !latest,
+      onPress: latest ? actions.restoreLatest(latest, true) : noStash,
+    },
+  ]
+  const branches: MenuEntry[] = [{ id: 'more-branch', label: 'Branches…', onPress: actions.open('branch') }]
+  const view: MenuEntry[] = [
+    { id: 'view', label: props.view === 'tree' ? 'View as list' : 'View as tree', onPress: actions.toggleView },
+  ]
 
-  return (
-    <MenuCard kit={kit}>
-      <MenuGroup kit={kit}>
-        <MenuItem
-          kit={kit}
-          id="menu-pull"
-          label="Pull"
-          hotkey="l"
-          isBlocked={!repo.upstream}
-          onPress={repo.upstream ? actions.pull : noUpstream}
-        />
-        <MenuItem kit={kit} id="menu-push" label="Push" hotkey="p" onPress={actions.push} />
-        <MenuItem kit={kit} id="menu-fetch" label="Fetch" hotkey="f" onPress={actions.fetch} />
-        <MenuItem
-          kit={kit}
-          id="remote-pull-rebase"
-          label="Pull (rebase)"
-          isBlocked={!repo.upstream}
-          onPress={repo.upstream ? actions.pullRebase : noUpstream}
-        />
-        <MenuItem kit={kit} id="remote-fetch-prune" label="Fetch (prune)" onPress={actions.fetchPrune} />
-      </MenuGroup>
-      <MenuGroup kit={kit}>
-        <MenuItem kit={kit} id="stash-untracked" label={STASH_LABEL.untracked} onPress={stashPrompt('untracked')} />
-        <MenuItem kit={kit} id="stash-push" label={STASH_LABEL.tracked} onPress={stashPrompt('tracked')} />
-        <MenuItem
-          kit={kit}
-          id="stash-staged"
-          label={STASH_LABEL.staged}
-          isBlocked={!hasStaged}
-          onPress={hasStaged ? stashPrompt('staged') : actions.tell('Nothing is staged.')}
-        />
-        <MenuItem
-          kit={kit}
-          id="stash-apply-latest"
-          label="Apply latest stash"
-          isBlocked={!latest}
-          onPress={latest ? actions.restoreLatest(latest, false) : noStash}
-        />
-        <MenuItem
-          kit={kit}
-          id="stash-pop-latest"
-          label="Pop latest stash"
-          isBlocked={!latest}
-          onPress={latest ? actions.restoreLatest(latest, true) : noStash}
-        />
-      </MenuGroup>
-      <MenuGroup kit={kit}>
-        <MenuItem kit={kit} id="more-branch" label="Branches…" onPress={actions.open('branch')} />
-      </MenuGroup>
-      <MenuGroup kit={kit}>
-        <MenuItem
-          kit={kit}
-          id="view"
-          label={props.view === 'tree' ? 'View as list' : 'View as tree'}
-          onPress={actions.toggleView}
-        />
-      </MenuGroup>
-    </MenuCard>
-  )
+  return <MenuCard kit={kit} groups={[remote, stash, branches, view]} isFloating={props.isFloating} />
 }
 
 function BranchCommands(props: Props & { choices: Choices }) {
@@ -127,65 +108,46 @@ function BranchCommands(props: Props & { choices: Choices }) {
   const isDetached = repo.branch === 'detached HEAD'
   const firstOther = choices.others[0]
   const firstLocal = choices.otherLocal[0]
+  const commands: MenuEntry[] = [
+    { id: 'branch-create', label: 'New branch…', onPress: actions.openPrompt({ kind: 'create', text: '', choice: '' }) },
+    {
+      id: 'branch-create-from',
+      label: 'New branch from…',
+      onPress: actions.openPrompt({ kind: 'createFrom', text: '', choice: choices.base }),
+    },
+    {
+      id: 'branch-rename',
+      label: 'Rename branch…',
+      isBlocked: isDetached,
+      onPress: isDetached
+        ? actions.tell('No branch is checked out to rename.')
+        : actions.openPrompt({ kind: 'rename', text: repo.branch, choice: '' }),
+    },
+    {
+      id: 'branch-delete',
+      label: 'Delete branch…',
+      isBlocked: !firstLocal,
+      onPress: firstLocal
+        ? actions.openPrompt({ kind: 'delete', text: '', choice: firstLocal.value })
+        : actions.tell('There is no other local branch to delete.'),
+    },
+    {
+      id: 'branch-merge',
+      label: 'Merge into this branch…',
+      isBlocked: isDetached || !firstOther,
+      onPress:
+        !isDetached && firstOther
+          ? actions.openPrompt({
+              kind: 'merge',
+              text: '',
+              choice: choices.base !== `local:${repo.branch}` ? choices.base : firstOther.value,
+            })
+          : actions.tell('Check out a branch to merge into first.'),
+    },
+  ]
+  const back: MenuEntry[] = [{ id: 'more-back', label: '‹ Back', onPress: actions.open('main') }]
 
-  return (
-    <MenuCard kit={kit}>
-      <MenuGroup kit={kit}>
-        <MenuItem
-          kit={kit}
-          id="branch-create"
-          label="New branch…"
-          onPress={actions.openPrompt({ kind: 'create', text: '', choice: '' })}
-        />
-        <MenuItem
-          kit={kit}
-          id="branch-create-from"
-          label="New branch from…"
-          onPress={actions.openPrompt({ kind: 'createFrom', text: '', choice: choices.base })}
-        />
-        <MenuItem
-          kit={kit}
-          id="branch-rename"
-          label="Rename branch…"
-          isBlocked={isDetached}
-          onPress={
-            isDetached
-              ? actions.tell('No branch is checked out to rename.')
-              : actions.openPrompt({ kind: 'rename', text: repo.branch, choice: '' })
-          }
-        />
-        <MenuItem
-          kit={kit}
-          id="branch-delete"
-          label="Delete branch…"
-          isBlocked={!firstLocal}
-          onPress={
-            firstLocal
-              ? actions.openPrompt({ kind: 'delete', text: '', choice: firstLocal.value })
-              : actions.tell('There is no other local branch to delete.')
-          }
-        />
-        <MenuItem
-          kit={kit}
-          id="branch-merge"
-          label="Merge into this branch…"
-          isBlocked={isDetached || !firstOther}
-          onPress={
-            !isDetached && firstOther
-              ? actions.openPrompt({
-                  kind: 'merge',
-                  text: '',
-                  choice: choices.base !== `local:${repo.branch}` ? choices.base : firstOther.value,
-                })
-              : actions.tell('Check out a branch to merge into first.')
-          }
-        />
-      </MenuGroup>
-      <MenuGroup kit={kit}>
-        <MenuItem kit={kit} id="more-back" label="‹ Back" onPress={actions.open('main')} />
-      </MenuGroup>
-    </MenuCard>
-  )
+  return <MenuCard kit={kit} groups={[commands, back]} isFloating={props.isFloating} />
 }
 
 // The inline form a command opens: a title, a branch Select and/or a text Input, then Cancel and the action.

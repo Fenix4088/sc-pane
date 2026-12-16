@@ -10,14 +10,16 @@ import {
   runGraphCommand,
   runPaneCommand,
 } from './actions/panes'
+import { loadSettingsAndReport } from './config'
 import { PANE, REFRESH_INTERVAL } from './constants'
 import { toKit } from './helpers/view'
 import { refresh } from './store'
-import type { Settings } from './types'
+import type { ConfigOptions } from './types'
 import { drawPane } from './ui/pane'
 
 export const register: Register = (on, options) => {
-  const settings: Settings = {
+  // The `/config` options; the sc-pane.json files are read over them (FR-CFG-2).
+  const configOptions: ConfigOptions = {
     model: typeof options.model === 'string' && options.model ? options.model : 'haiku',
     includeBody: options.includeBody !== false,
   }
@@ -33,10 +35,13 @@ export const register: Register = (on, options) => {
     })
 
     const repo = await refresh($).catch(() => null)
-    if (repo) void openPane($)
+    if (repo) {
+      await loadSettingsAndReport($, repo.root, configOptions).catch(() => undefined)
+      void openPane($)
+    }
 
     $.clock.every(REFRESH_INTERVAL, () => {
-      void refreshOpenPanes($).catch(() => undefined)
+      void refreshOpenPanes($, configOptions).catch(() => undefined)
     })
 
     return next(e)
@@ -47,12 +52,12 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    await refreshAfterTurn($)
+    await refreshAfterTurn($, configOptions)
 
     return result
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) =>
-    drawPane($, toKit($.ui.resolve(e), e.surface), e.props.bodyColumns, settings),
+    drawPane($, toKit($.ui.resolve(e), e.surface), e.props.bodyColumns, configOptions),
   )
 }

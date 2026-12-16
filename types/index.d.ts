@@ -94,6 +94,33 @@ export type GraphState = {
   copied: string | null
 }
 
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+// What Generate and the message box follow: the `/config` options and the sc-pane.json files, resolved over the
+// built-in defaults (FR-CFG-*). `subject` null means no template: the model writes the whole message, as before
+// the file existed. `body` false means a subject alone.
+export type Settings = {
+  model: string
+  effort: Effort
+  instructions: string
+  exclude: string[]
+  subject: string | null
+  body: string[] | false
+  types: string[] | null
+  scopes: string[] | null
+  subjectMaxLength: number
+  ticketPattern: string | null
+}
+
+// The last resolve of the sc-pane.json files: the settings, the problems found in them, the stamps of the files
+// read (re-read only when one changes), and whether the repository holds its own file.
+export type ConfigState = {
+  settings: Settings | null
+  problems: string[]
+  stamps: string
+  hasRepoFile: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'sc-pane': {
@@ -103,6 +130,7 @@ declare module 'claude-code' {
       notice: Notice | null
       ui: PaneUi
       graph: GraphState
+      config: ConfigState
     }
   }
 }

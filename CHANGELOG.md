@@ -4,6 +4,8 @@ Versions follow [semantic versioning](https://semver.org). Bump `version` in `.c
 
 ## Unreleased
 
+- New `sc-pane.json` configuration file, in the repository (`.claude/sc-pane.json`) and in your Claude Code folder (`~/.claude/sc-pane.json`). It sets the model and effort ✦ Generate uses, extra instructions, files whose content stays out of the prompt, and the message format: a template or a preset (`conventional`, `jira`, `plain`), allowed types and scopes, the subject length, and a ticket key taken from the branch name. With a template, the plugin fills it from the parts the model returns, so the format always holds. Mistakes in the file show in the status line and never stop the pane. **⋯ → Create config file** writes a starter file; a JSON Schema gives editors autocomplete. See [docs/configuration.md](docs/configuration.md).
+- ↻ on Source Control also re-reads the sc-pane.json files.
 - On desktop the ⋯ menu draws a rule between its groups.
 - On desktop the ⋯ menu floats over the pane instead of pushing the branch and commit areas down. Its forms, the commit ▾ menu, the ⋯ beside Sync and every menu on the terminal still open in place.
 - The message box's own button (drawn by Claude Code beside every text field) reads ↵ instead of "commit", so it no longer looks like a second Commit button.

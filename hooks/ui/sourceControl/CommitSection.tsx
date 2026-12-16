@@ -1,7 +1,7 @@
 // COMMIT MESSAGE with Generate beside it, the message box, then the commit split button and its menu
 // (FR-MSG-1, FR-MSG-2, FR-COM-1 to 5).
 import type { Draft, Repo } from '../../../types'
-import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT, SUBJECT_LIMIT } from '../../constants'
+import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT } from '../../constants'
 import { messageText, plural } from '../../helpers/text'
 import { rewriteBlock, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
@@ -26,6 +26,8 @@ type Props = {
   kit: Kit
   repo: Repo
   draft: Draft
+  // The subject length the box warns past: sc-pane.json's message.subjectMaxLength, 72 without it.
+  subjectLimit: number
   isGenerating: boolean
   isMenuOpen: boolean
   actions: CommitActions
@@ -94,9 +96,9 @@ function MessageBox(props: Props) {
         <Text size="footnote" color="suggestion">
           {GENERATING}
         </Text>
-      ) : length > SUBJECT_LIMIT ? (
+      ) : length > props.subjectLimit ? (
         <Text size="footnote" tabular color="warning">
-          {`Subject ${length}/${SUBJECT_LIMIT}`}
+          {`Subject ${length}/${props.subjectLimit}`}
         </Text>
       ) : null}
     </Box>

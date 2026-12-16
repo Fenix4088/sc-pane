@@ -8,7 +8,7 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 
 - **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first.
 - **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, commit and sync, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
-- **✦ Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one.
+- **✦ Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
 - **Sync:** fetch, pull, push, publish a new branch, and a one-click sync that pulls before it pushes. Incoming and outgoing commits are listed.
 - **Branches:** switch to local or remote branches (with search when there are more than 64), create, create from a base, rename, delete and merge.
 - **Stash:** stash with or without untracked files or only what is staged, then apply, pop or drop.
@@ -26,11 +26,13 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 Add this repository as a marketplace, then install the plugin:
 
 ```bash
-claude plugin marketplace add <owner>/<repo>
+claude plugin marketplace add Fenix4088/sc-pane
 claude plugin install sc-pane@ypliasov-mods
 ```
 
-Inside a session you can run the same commands as `/plugin marketplace add <owner>/<repo>` and `/plugin install sc-pane@ypliasov-mods`. Then run `/reload-plugins` or start a new session.
+The marketplace is named `ypliasov-mods` in `.claude-plugin/marketplace.json`, so the plugin installs as `sc-pane@ypliasov-mods` even though the repository lives under `Fenix4088`.
+
+Inside a session you can run the same commands as `/plugin marketplace add Fenix4088/sc-pane` and `/plugin install sc-pane@ypliasov-mods`. Then run `/reload-plugins` or start a new session.
 
 ### Updates
 
@@ -60,6 +62,12 @@ Change these in `/plugin` → **Installed** → **sc-pane** → **Configure opti
 | Commit message model | `haiku` | Model that writes generated messages: `haiku`, `sonnet` or `opus` |
 | Generate a message body | on | Adds a short body under the subject when the change is not trivial |
 
+### Configuration file
+
+A `sc-pane.json` file sets how ✦ Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
+
+[docs/configuration.md](docs/configuration.md) lists every setting. Protected branches, branch prefixes and pane preferences are planned.
+
 ## What it runs and what it sends
 
 This plugin runs code on your machine with your permissions. Everything it does is listed here.
@@ -73,8 +81,9 @@ This plugin runs code on your machine with your permissions. Everything it does 
 
 - Untracked files in your repository, when you press **✦ Generate** with nothing staged, so their content can be described.
 - `commitlint.config.*` or `.commitlintrc*` in the repository root, when generating a message.
+- `.claude/sc-pane.json` in the repository and `sc-pane.json` in your Claude Code configuration folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), when they exist. To notice changes it checks their size and time every 5 seconds while the pane is open; it reads one again only when it has changed. To find your folder it reads the `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE` environment variables.
 
-It writes no files itself; your repository changes only through the git commands above. **Copy hash** puts a commit hash on your clipboard.
+The one file it writes is `.claude/sc-pane.json` in the repository, when you press **⋯ → Create config file**, and only if that file does not exist yet. Otherwise your repository changes only through the git commands above. **Copy hash** puts a commit hash on your clipboard.
 
 **Data sent to the model**
 
@@ -83,9 +92,10 @@ Only when you press **✦ Generate**, the plugin sends a request to the Claude m
 - the staged diff, or the working-tree diff when nothing is staged, with its file summary;
 - the content of untracked files (up to 4,000 characters each), when nothing is staged;
 - your last 15 commit subjects;
-- your commitlint config, if the repository has one.
+- your commitlint config, if the repository has one;
+- the `instructions` and the message template settings from your sc-pane.json files, if you have them.
 
-Diff and untracked content together are capped at 40,000 characters. Do not press **✦ Generate** on changes that hold secrets you would not paste into a Claude conversation.
+Diff and untracked content together are capped at 40,000 characters. Files that match `generate.exclude` in sc-pane.json are named but their content is not sent. Do not press **✦ Generate** on changes that hold secrets you would not paste into a Claude conversation.
 
 Nothing else is sent anywhere. The plugin makes no other network requests and collects no telemetry.
 

@@ -1,4 +1,4 @@
-// The ⋯ menu: remote and stash commands, Branches…, and the list or tree view; the branch commands under
+// The ⋯ menu: remote and stash commands, Branches…, the list or tree view and Create config file; the branch commands under
 // Branches…; and the inline form a command opens (FR-MENU-*).
 import type { MoreMenu as MoreGroup, PaneUi, Prompt, Repo } from '../../../types'
 import { PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
@@ -23,6 +23,8 @@ export type MoreActions = {
   closePrompt: OnPress
   // Shows the changes as a folder tree or as a list (FR-CHG-7).
   toggleView: OnPress
+  // Writes the repository's sc-pane.json, or says it already exists (FR-CFG-6).
+  createConfig: OnPress
 }
 
 type Props = {
@@ -31,6 +33,7 @@ type Props = {
   group: MoreGroup | null
   prompt: Prompt | null
   view: PaneUi['view']
+  hasConfigFile: boolean
   // The command lists float over the content (desktop); a form always sits in the flow.
   isFloating?: boolean
   actions: MoreActions
@@ -98,6 +101,7 @@ function MainCommands(props: Props) {
   const branches: MenuEntry[] = [{ id: 'more-branch', label: 'Branches…', onPress: actions.open('branch') }]
   const view: MenuEntry[] = [
     { id: 'view', label: props.view === 'tree' ? 'View as list' : 'View as tree', onPress: actions.toggleView },
+    { id: 'more-config', label: 'Create config file', isBlocked: props.hasConfigFile, onPress: actions.createConfig },
   ]
 
   return <MenuCard kit={kit} groups={[remote, stash, branches, view]} isFloating={props.isFloating} />

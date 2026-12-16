@@ -4,8 +4,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Draft, GraphState, Notice, PaneUi, Prompt, Repo } from '../types'
-import { GRAPH_START, PANE_UI_START } from './constants'
+import type { ConfigState, Draft, GraphState, Notice, PaneUi, Prompt, Repo } from '../types'
+import { CONFIG_START, GRAPH_START, PANE_UI_START } from './constants'
 import { errorText } from './helpers/text'
 import { isCurrentRepo, readRepo } from './repo'
 
@@ -15,6 +15,7 @@ const busyState = atom({ plugin: 'sc-pane', key: 'busy' } as const, null)
 const noticeState = atom({ plugin: 'sc-pane', key: 'notice' } as const, null)
 const uiState = atom({ plugin: 'sc-pane', key: 'ui' } as const, PANE_UI_START)
 const graphState = atom({ plugin: 'sc-pane', key: 'graph' } as const, GRAPH_START)
+const configState = atom({ plugin: 'sc-pane', key: 'config' } as const, CONFIG_START)
 
 // `stored` is whatever was saved, `repo` the same only when it has the current shape.
 export type PaneView = {
@@ -24,9 +25,10 @@ export type PaneView = {
   busy: string | null
   notice: Notice | null
   ui: PaneUi
+  config: ConfigState
 }
 
-export type GraphView = Omit<PaneView, 'draft' | 'ui'> & { graph: GraphState }
+export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'config'> & { graph: GraphState }
 
 // Everything the Source Control pane draws from, in one read.
 export async function readPaneView($: EngineInterface): Promise<PaneView> {
@@ -36,8 +38,28 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
   const notice = await read($, noticeState)
   // A value saved by an earlier version of the pane may lack the newer fields.
   const saved: Partial<PaneUi> = await read($, uiState)
+  const config = await readConfigState($)
 
-  return { stored, repo: isCurrentRepo(stored) ? stored : null, draft, busy, notice, ui: { ...PANE_UI_START, ...saved } }
+  return {
+    stored,
+    repo: isCurrentRepo(stored) ? stored : null,
+    draft,
+    busy,
+    notice,
+    ui: { ...PANE_UI_START, ...saved },
+    config,
+  }
+}
+
+// The last resolve of the sc-pane.json files (FR-CFG-*); read while drawing, it subscribes the pane to it.
+export async function readConfigState($: EngineInterface): Promise<ConfigState> {
+  const saved: Partial<ConfigState> | null = await read($, configState)
+
+  return { ...CONFIG_START, ...saved }
+}
+
+export async function setConfigState($: EngineInterface, next: ConfigState) {
+  await update($, configState, () => next)
 }
 
 // Everything the Graph pane draws from, in one read.

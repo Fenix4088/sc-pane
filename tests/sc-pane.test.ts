@@ -1,9 +1,19 @@
 import { expect, test } from 'claude-code/testing'
-import type { ProcessRunResult } from 'claude-code'
+import type { On, ProcessRunResult } from 'claude-code'
 
 import { refPills } from '../hooks/helpers/branches'
+import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
 import { parseGraph } from '../hooks/helpers/parse'
+import {
+  excludePathspecs,
+  fillBody,
+  fillSubject,
+  isExcluded,
+  modelPartsOf,
+  parseParts,
+  ticketFrom,
+} from '../hooks/helpers/template'
 import { draftOf, messageText, middleCut, shortAge, shortDir, shortSubject, wrapText } from '../hooks/helpers/text'
 import { fileTree } from '../hooks/helpers/tree'
 
@@ -23,10 +33,10 @@ const PANE = {
 
 const SURFACES = ['desktop', 'terminal'] as const
 
-function status(ab: string, entries: string[]): string {
+function status(ab: string, entries: string[], head = 'feature/scm'): string {
   return [
     '# branch.oid 1111111111111111111111111111111111111111',
-    '# branch.head feature/scm',
+    `# branch.head ${head}`,
     '# branch.upstream origin/feature/scm',
     `# branch.ab ${ab}`,
     ...entries,
@@ -95,6 +105,45 @@ function fakeGit(calls: Call[], statusText: () => string, fake: Fake = {}) {
 
     return ok()
   }
+}
+
+// sc-pane.json files by path. Every engine test hides the developer's own files this way, so a real
+// `~/.claude/sc-pane.json` cannot change what a test sees; `fs.exists` answers false for anything else.
+const HOME = '/home/me'
+const USER_FILE = '/home/me/.claude/sc-pane.json'
+const REPO_FILE = 'C:/repo/.claude/sc-pane.json'
+
+// The fake root `C:/repo` is relative off Windows, so the engine hands hooks it under the working directory.
+function isPath(path: string, file: string): boolean {
+  return path === file || path.endsWith(`/${file}`)
+}
+
+function configFiles(on: On, files: Record<string, string> = {}) {
+  const textOf = (path: string) => Object.entries(files).find(([file]) => isPath(path, file))?.[1]
+
+  on('env.get', async (_$, e, next) => {
+    if (e.name === 'HOME') return { value: HOME }
+    if (e.name === 'CLAUDE_CONFIG_DIR') return { value: undefined }
+
+    return next(e)
+  })
+  on('fs.exists', async (_$, e) => ({ value: textOf(e.path) !== undefined }))
+  on('fs.stat', async (_$, e, next) => {
+    const text = textOf(e.path)
+
+    return text === undefined ? next(e) : { value: { kind: 'file' as const, size: text.length, mtimeMs: 1, isLink: false } }
+  })
+  on('fs.read', async (_$, e, next) => {
+    const text = textOf(e.path)
+
+    return text === undefined ? next(e) : { value: text }
+  })
+}
+
+const USAGE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+function answer(text: string) {
+  return { value: { isAnswered: true as const, text, usage: USAGE } }
 }
 
 // What the pane asked git to do, leaving out the reads it makes on every refresh.
@@ -237,6 +286,7 @@ test('FR-CHG-7 the tree view nests folders that hold changes and lists root file
 })
 
 test('FR-GR-1 to 9 the Graph tab walks the chosen refs and acts on a commit opened under its row after asking', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   const copied: string[] = []
   on('process.run', async (_$, e) => {
@@ -333,6 +383,7 @@ test('FR-GR-1 to 9 the Graph tab walks the chosen refs and acts on a commit open
 })
 
 test('FR-STA-1 FR-MENU-1 the ⋯ menu floats over the content on desktop and stashes, with or without new files, and a message', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
 
@@ -381,6 +432,7 @@ test('FR-STA-1 FR-MENU-1 the ⋯ menu floats over the content on desktop and sta
 })
 
 test('FR-STA-3 the Stashes section applies, pops, and drops only after confirming', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS, { stashes: STASHES }))
 
@@ -415,6 +467,7 @@ test('FR-STA-3 the Stashes section applies, pops, and drops only after confirmin
 })
 
 test('FR-BOP-1 to 6 branch commands: create from a base, rename, merge, and delete with a second ask when unmerged', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   let isMerged = true
   on('process.run', async (_$, e) => {
@@ -478,9 +531,9 @@ test('FR-BOP-1 to 6 branch commands: create from a base, rename, merge, and dele
 })
 
 test('FR-COM-5 amend and undo refuse a pushed commit and work on an unpushed one', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   let isPushed = true
-  on('fs.exists', async () => ({ value: false }))
   on('process.run', async (_$, e) => fakeGit(calls, () => STATUS, { isPushed })(_$, e))
 
   for (const surface of SURFACES) {
@@ -515,9 +568,9 @@ test('FR-COM-5 amend and undo refuse a pushed commit and work on an unpushed one
 })
 
 test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
-  on('fs.exists', async () => ({ value: false }))
   on('model.complete', async (_$, e) => {
     expect(e.prompt).toContain('Changes to describe (staged)')
     expect(e.prompt).toContain('feat(i18n): add Irish')
@@ -589,6 +642,7 @@ test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($
 })
 
 test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control and /sc-pane-graph on Graph', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   const opened: string[] = []
   on('process.run', fakeGit(calls, () => STATUS))
@@ -617,6 +671,7 @@ test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control and /sc-pane
 })
 
 test('FR-COM-2 refuses to commit without a message', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
 
@@ -630,6 +685,7 @@ test('FR-COM-2 refuses to commit without a message', async ($, on) => {
 })
 
 test('FR-CHG-4 discards only after the question card is confirmed', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
 
@@ -664,6 +720,7 @@ test('FR-CHG-4 discards only after the question card is confirmed', async ($, on
 })
 
 test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   let pulled = false
   on('process.run', async (_$, e) => {
@@ -706,6 +763,7 @@ test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on)
 })
 
 test('FR-CHG-5 FR-BR-4 a clean, synced tree shows the empty state, Fetch, Pull and Push, and dims commit', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => status('+0 -0', [])))
 
@@ -748,6 +806,7 @@ test('FR-CHG-5 FR-BR-4 a clean, synced tree shows the empty state, Fetch, Pull a
 })
 
 test('FR-BR-4 FR-REM-1 FR-READ-9 a branch with no upstream reads Not published, says where Publish pushes, and publishes', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', async (_$, e) => {
     if (e.argv[1] === 'remote') return ok('origin\n')
@@ -769,9 +828,9 @@ test('FR-BR-4 FR-REM-1 FR-READ-9 a branch with no upstream reads Not published, 
 })
 
 test('FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu lists its four items and commits all', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
-  on('fs.exists', async () => ({ value: false }))
 
   for (const surface of SURFACES) {
     calls.length = 0
@@ -801,6 +860,7 @@ test('FR-COM-1 FR-COM-4 Enter in the message box commits, and the commit menu li
 })
 
 test('FR-CHG-7 the tree view groups changes by folder and stages a folder at once', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
 
@@ -834,6 +894,7 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
 })
 
 test('FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent ones and searches the rest', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   const many = Array.from({ length: 90 }, (_, i) => `refs/remotes/origin/bugfix/TICKET-${100 + i}`)
   on('process.run', async (_$, e) => {
@@ -873,6 +934,7 @@ test('FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent one
 })
 
 test('FR-BR-1 FR-BR-2 lists local and remote branches and switches between them', async ($, on) => {
+  configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
 
@@ -898,6 +960,297 @@ test('FR-BR-1 FR-BR-2 lists local and remote branches and switches between them'
     expect(ran(calls, 'switch')).toEqual([['main'], ['--track', 'origin/release/2.3']])
     expect(await ui.find({ text: /Created release\/2\.3 tracking origin\/release\/2\.3/ })).toBeDefined()
 
+    await ui.unmount()
+  }
+})
+
+test('FR-CFG-1 parseConfig keeps the settings that pass and reports the rest', () => {
+  expect(parseConfig('{ "generate": ').problems[0]).toMatch(/^is not valid JSON/)
+  expect(parseConfig('[]').problems).toEqual(['must hold a JSON object'])
+
+  const parsed = parseConfig(
+    JSON.stringify({
+      $schema: 'https://example.com/schema.json',
+      generate: { model: 'sonnet', effort: 'huge', exclude: 'dist' },
+      message: {
+        preset: 'conventional',
+        subject: '{type}: {summery}',
+        body: ['{details}', '{author}'],
+        types: [],
+        ticket: { fromBranch: '[' },
+        subjectMaxLength: 100,
+      },
+      pane: { view: 'tree' },
+      colour: 'blue',
+    }),
+  )
+  expect(parsed.layer).toEqual({ generate: { model: 'sonnet' }, message: { preset: 'conventional', subjectMaxLength: 100 } })
+  expect(parsed.problems).toEqual([
+    'generate.effort must be one of low, medium, high, xhigh, max',
+    'generate.exclude must be a list of text',
+    'message.subject must hold {summary}',
+    'message.body uses {author}, which is not a placeholder',
+    'message.types must list at least one value',
+    'message.ticket.fromBranch is not a valid regular expression',
+    'pane is not supported in this version yet',
+    'colour is not a setting',
+  ])
+  expect(parseConfig('{ "message": { "subject": "{summary} {details}" } }').problems).toEqual([
+    'message.subject cannot use {details}: put it in message.body',
+  ])
+})
+
+test('FR-CFG-2 settings apply in order: defaults, /config, your file, then the repository file', () => {
+  const options = { model: 'haiku', includeBody: true }
+  expect(resolveSettings(options, [])).toEqual(DEFAULT_SETTINGS)
+  expect(resolveSettings({ model: 'opus', includeBody: false }, [])).toMatchObject({ model: 'opus', body: false })
+
+  const user = parseConfig(JSON.stringify({ generate: { model: 'sonnet', exclude: ['a'] }, message: { scopes: ['ui'] } })).layer
+  const repo = parseConfig(JSON.stringify({ generate: { exclude: ['b'] }, message: { preset: 'jira', body: false } })).layer
+  const settings = resolveSettings(options, [user, repo])
+  // Sections merge key by key, so your model stays; a list replaces the earlier one whole.
+  expect(settings.model).toBe('sonnet')
+  expect(settings.exclude).toEqual(['b'])
+  expect(settings.scopes).toEqual(['ui'])
+  // The preset fills what the files leave unset; a key the file sets wins over it.
+  expect(settings.subject).toBe('{ticket} {summary}')
+  expect(settings.ticketPattern).toBe('[A-Z][A-Z0-9]+-\\d+')
+  expect(settings.body).toBe(false)
+  expect(resolveSettings(options, [parseConfig('{ "message": { "preset": "conventional", "types": ["feat"] } }').layer]).types).toEqual([
+    'feat',
+  ])
+})
+
+test('FR-CFG-3 templates drop empty placeholders with their brackets and lines', () => {
+  const parts = { type: 'fix', scope: '', summary: 'handle an empty stash list', details: '', ticket: '', branch: 'main' }
+  expect(fillSubject('{type}({scope}): {summary}', parts)).toBe('fix: handle an empty stash list')
+  expect(fillSubject('{type}({scope}): {summary}', { ...parts, scope: 'git' })).toBe('fix(git): handle an empty stash list')
+  expect(fillSubject('[{ticket}] {summary}', parts)).toBe('handle an empty stash list')
+  expect(fillSubject('[{ticket}] {summary}', { ...parts, ticket: 'SC-1' })).toBe('[SC-1] handle an empty stash list')
+  expect(fillSubject('{ticket} {summary}', { ...parts, summary: 'two\nlines' })).toBe('two lines')
+
+  expect(fillBody(['{details}', '', 'Refs: {ticket}'], parts)).toBe('')
+  expect(fillBody(['{details}', '', '', 'Refs: {ticket}'], { ...parts, details: '- one\n- two\n', ticket: 'SC-1' })).toBe(
+    '- one\n- two\n\nRefs: SC-1',
+  )
+  expect(fillBody(['On {branch}.', '{details}'], parts)).toBe('On main.')
+
+  expect(ticketFrom('feature/SC-142-tree-view', '[A-Z][A-Z0-9]+-\\d+')).toBe('SC-142')
+  expect(ticketFrom('feature/tree-view', '[A-Z][A-Z0-9]+-\\d+')).toBe('')
+  expect(ticketFrom('feature/tree', '^feature/([a-z]+)$')).toBe('tree')
+
+  expect(modelPartsOf('{ticket} {summary}', ['{details}'])).toEqual(['summary', 'details'])
+  expect(modelPartsOf('{type}({scope}): {summary}', false)).toEqual(['type', 'scope', 'summary'])
+  expect(parseParts('Here it is: {"summary": "add x", "details": ""}', ['summary', 'details'])).toEqual({
+    summary: 'add x',
+    details: '',
+  })
+  expect(parseParts('{"summary": 1}', ['summary'])).toBeNull()
+  expect(parseParts('add x', ['summary'])).toBeNull()
+})
+
+test('FR-CFG-4 exclude patterns follow .gitignore rules for git and for untracked files', () => {
+  expect(excludePathspecs(['package-lock.json', 'dist/**', 'build/', '/root.txt', '', '# note'])).toEqual([
+    ':(exclude,glob)**/package-lock.json',
+    ':(exclude,glob)**/package-lock.json/**',
+    ':(exclude,glob)dist/**',
+    ':(exclude,glob)**/build/**',
+    ':(exclude,glob)root.txt',
+    ':(exclude,glob)root.txt/**',
+  ])
+
+  const patterns = ['package-lock.json', 'dist/**', '*.min.js', 'build/', 'gen', 'docs/*.md']
+  const cases: [string, boolean][] = [
+    ['package-lock.json', true],
+    ['web/package-lock.json', true],
+    ['dist/a.js', true],
+    ['app/dist/a.js', false],
+    ['web/y.min.js', true],
+    ['build/out.js', true],
+    ['build', false],
+    ['src/gen/a.ts', true],
+    ['src/generated.ts', false],
+    ['docs/intro.md', true],
+    ['docs/deep/intro.md', false],
+    ['src/app.ts', false],
+  ]
+  for (const [path, isLeftOut] of cases) expect([path, isExcluded(path, patterns)]).toEqual([path, isLeftOut])
+})
+
+test("FR-MSG-6 FR-CFG-2 Generate fills the repository's template from the model's parts", async ($, on) => {
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => status('+2 -3', CHANGED, 'feature/SC-142-tree-view')))
+  configFiles(on, {
+    [USER_FILE]: JSON.stringify({ generate: { model: 'sonnet', effort: 'medium' } }),
+    [REPO_FILE]: JSON.stringify({
+      generate: { exclude: ['src/'], instructions: 'Write in UK English.' },
+      message: {
+        preset: 'conventional',
+        scopes: ['ui', 'git'],
+        body: ['{details}', '', 'Refs: {ticket}'],
+        subjectMaxLength: 60,
+        ticket: { fromBranch: '[A-Z][A-Z0-9]+-\\d+' },
+      },
+    }),
+  })
+  const asked: { model: string; effort?: string; system?: string; prompt: string; schema?: Record<string, unknown> }[] = []
+  on('model.complete', async (_$, e) => {
+    asked.push(e)
+
+    return answer(
+      JSON.stringify({ type: 'feat', scope: 'ui', summary: 'show changes as a folder tree', details: 'Group changed files by folder.' }),
+    )
+  })
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    asked.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'generate' })
+
+    expect((await ui.find({ key: 'message' }))?.props.value).toBe(
+      'feat(ui): show changes as a folder tree\n\nGroup changed files by folder.\n\nRefs: SC-142',
+    )
+    const request = asked[0]
+    // Your file's model and effort, the repository's instructions; the answer held to the template's parts.
+    expect(request?.model).toBe('sonnet')
+    expect(request?.effort).toBe('medium')
+    expect(request?.system).toContain('Write in UK English.')
+    // 60 minus `refactor(git): `, the longest type and scope the subject can take.
+    expect(request?.system).toContain('at most 45 characters')
+    expect(request?.schema?.required).toEqual(['type', 'scope', 'summary', 'details'])
+    const properties = request?.schema?.properties as Record<string, { enum?: string[] }>
+    expect(properties.type?.enum).toContain('refactor')
+    expect(properties.scope?.enum).toEqual(['ui', 'git', ''])
+    // The excluded folder's file is named but its content stays out of the diff.
+    expect(request?.prompt).toContain('Content left out on purpose (named here only):\nsrc/Button.tsx')
+    const diff = calls.find(call => call.argv[1] === 'diff' && call.argv.includes('-U3'))
+    expect(diff?.argv.slice(-3)).toEqual(['--', '.', ':(exclude,glob)**/src/**'])
+    expect(await ui.find({ text: /Message written from the staged changes/ })).toBeDefined()
+
+    // The subject warning follows message.subjectMaxLength.
+    await ui.input({ key: 'message', text: 'x'.repeat(61), kind: 'change' })
+    expect(await ui.find({ text: 'Subject 61/60' })).toBeDefined()
+
+    await ui.unmount()
+  }
+})
+
+test('FR-MSG-7 Generate refuses an answer outside the allowed types or not in the expected shape', async ($, on) => {
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS))
+  configFiles(on, { [REPO_FILE]: '{ "message": { "preset": "conventional" } }' })
+  const replies = [
+    JSON.stringify({ type: 'feature', scope: '', summary: 'add x', details: '' }),
+    'feat: add x',
+    JSON.stringify({ type: 'fix', scope: '', summary: 'keep focus ring on press', details: '' }),
+  ]
+  let next = 0
+  on('model.complete', async () => answer(replies[next++ % replies.length] ?? ''))
+
+  for (const surface of SURFACES) {
+    next = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.input({ key: 'message', text: '', kind: 'change' })
+
+    await ui.press({ key: 'generate' })
+    expect(await ui.find({ text: /chose the type "feature", which is not in message.types/ })).toBeDefined()
+    expect((await ui.find({ key: 'message' }))?.props.value).toBe('')
+    await ui.press({ key: 'generate' })
+    expect(await ui.find({ text: /did not answer in the expected shape/ })).toBeDefined()
+    // No scope: the brackets go with it, and the default body has nothing to hold.
+    await ui.press({ key: 'generate' })
+    expect((await ui.find({ key: 'message' }))?.props.value).toBe('fix: keep focus ring on press')
+
+    await ui.unmount()
+  }
+})
+
+test('FR-CFG-5 a broken file is reported once and Generate works as it does without one', async ($, on) => {
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS))
+  configFiles(on, { [REPO_FILE]: '{ "message": ' })
+  const asked: { schema?: unknown }[] = []
+  on('model.complete', async (_$, e) => {
+    asked.push(e)
+
+    return answer('fix(button): keep focus ring on press')
+  })
+
+  for (const surface of SURFACES) {
+    asked.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    // The first read reports the problem; state outlives the mount, so the terminal pass finds it known already.
+    await ui.press({ key: 'refresh' })
+    const reported = await ui.find({ text: /This repository's sc-pane.json: is not valid JSON/ })
+    if (surface === 'desktop') expect(reported).toBeDefined()
+    else expect(reported).toBeUndefined()
+
+    // Reported once: Generate shows its own result, with no template.
+    await ui.press({ key: 'generate' })
+    expect((await ui.find({ key: 'message' }))?.props.value).toBe('fix(button): keep focus ring on press')
+    expect(asked[0]?.schema).toBeUndefined()
+    expect(await ui.find({ text: /not valid JSON/ })).toBeUndefined()
+    expect(await ui.find({ text: /Message written from the staged changes/ })).toBeDefined()
+
+    await ui.unmount()
+  }
+})
+
+test('FR-CFG-6 FR-MENU-1 Create config file writes the starter once', async ($, on) => {
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS))
+  configFiles(on)
+  const writes: { path: string; text: string; ifVersion?: number }[] = []
+  on('fs.write', async (_$, e) => {
+    writes.push(e)
+
+    return { value: { isSet: writes.length === 1, version: 1 } }
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await ui.press({ key: 'more' })
+  expect((await ui.find({ key: 'more-config' }))?.props.label).toBe('Create config file')
+  await ui.press({ key: 'more-config' })
+  expect(isPath(writes[0]?.path ?? '', REPO_FILE)).toBe(true)
+  expect(writes[0]?.ifVersion).toBe(0)
+  expect(JSON.parse(writes[0]?.text ?? '')).toEqual({
+    $schema: 'https://raw.githubusercontent.com/Fenix4088/sc-pane/main/schema/sc-pane.schema.json',
+    generate: {},
+    message: {},
+  })
+  expect(await ui.find({ text: /Created .claude\/sc-pane.json/ })).toBeDefined()
+
+  // A file already there is never replaced.
+  await ui.press({ key: 'more' })
+  await ui.press({ key: 'more-config' })
+  expect(await ui.find({ text: /already exists in this repository/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('FR-CFG-6 Create config file is dimmed once the repository has the file', async ($, on) => {
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS))
+  configFiles(on, { [REPO_FILE]: '{}' })
+  const writes: unknown[] = []
+  on('fs.write', async (_$, e) => {
+    writes.push(e)
+
+    return { value: { isSet: false, version: 1 } }
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'more' })
+    expect((await ui.find({ key: 'more-config' }))?.props.dimColor).toBe(true)
+    await ui.press({ key: 'more-config' })
+    expect(await ui.find({ text: /already exists in this repository/ })).toBeDefined()
+    expect(writes).toEqual([])
     await ui.unmount()
   }
 })

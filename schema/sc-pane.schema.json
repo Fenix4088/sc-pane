@@ -1,0 +1,89 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/Fenix4088/sc-pane/main/schema/sc-pane.schema.json",
+  "title": "sc-pane.json",
+  "description": "Settings for the sc-pane Source Control plugin for Claude Code. Every key is optional. Reference: https://github.com/Fenix4088/sc-pane/blob/main/docs/configuration.md",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "generate": {
+      "description": "How the model is asked to write the commit message.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "The model that writes the message: an alias (haiku, sonnet, opus) or a full model id. Default: haiku, or the /config choice.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["haiku", "sonnet", "opus"]
+        },
+        "effort": {
+          "description": "How much the model thinks before it answers. Default: low.",
+          "enum": ["low", "medium", "high", "xhigh", "max"]
+        },
+        "instructions": {
+          "description": "Added to the end of the plugin's own instructions to the model, for example \"Write in UK English.\"",
+          "type": "string"
+        },
+        "exclude": {
+          "description": "Files whose content is kept out of the diff sent to the model, as .gitignore-style patterns. They still appear by name.",
+          "type": "array",
+          "items": { "type": "string" },
+          "examples": [["package-lock.json", "dist/**", "*.min.js"]]
+        }
+      }
+    },
+    "message": {
+      "description": "The shape of the commit message. Set preset or subject to fill a template; leave both out and the model writes the whole message.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "description": "A ready-made format. Any other message key overrides the preset's value.",
+          "enum": ["conventional", "jira", "plain"]
+        },
+        "subject": {
+          "description": "The template for the first line. Must hold {summary}; may use {type}, {scope}, {ticket} and {branch}.",
+          "type": "string",
+          "pattern": "\\{summary\\}",
+          "examples": ["{type}({scope}): {summary}", "{ticket} {summary}"]
+        },
+        "body": {
+          "description": "The template for the body, one entry per line, or false for a subject alone. Default: [\"{details}\"].",
+          "oneOf": [{ "type": "array", "items": { "type": "string" } }, { "const": false }],
+          "examples": [["{details}", "", "Refs: {ticket}"]]
+        },
+        "types": {
+          "description": "The types the model may choose for {type}.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "scopes": {
+          "description": "The scopes the model may choose for {scope}.",
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "subjectMaxLength": {
+          "description": "The subject length the model is asked to keep within, and where the message box starts warning. Default: 72.",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 200
+        },
+        "ticket": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fromBranch": {
+              "description": "A regular expression that finds the ticket for {ticket} in the branch name: the whole match, or the first group.",
+              "type": "string",
+              "examples": ["[A-Z][A-Z0-9]+-\\d+"]
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import type { GraphState, PaneUi, Prompt } from '../types'
+import type { ConfigState, GraphState, PaneUi, Prompt } from '../types'
 import type { StashMode } from './types'
 
 export const PANE = 'sc-pane'
@@ -157,3 +157,12 @@ export const GRAPH_CONFIRM_LABEL: Record<NonNullable<GraphState['confirm']>, str
 }
 
 export const NOTHING_TO_COMMIT = 'Nothing to commit: the working tree is clean.'
+
+// sc-pane.json (FR-CFG-*): the repository's file under its root, and the schema editors complete it from.
+export const REPO_CONFIG = '.claude/sc-pane.json'
+export const USER_CONFIG = 'sc-pane.json'
+export const SCHEMA_URL = 'https://raw.githubusercontent.com/Fenix4088/sc-pane/main/schema/sc-pane.schema.json'
+// What Create config file writes: no values, so the repository's file overrides nobody's own choices.
+export const CONFIG_STARTER = `${JSON.stringify({ $schema: SCHEMA_URL, generate: {}, message: {} }, null, 2)}\n`
+
+export const CONFIG_START: ConfigState = { settings: null, problems: [], stamps: '', hasRepoFile: false }

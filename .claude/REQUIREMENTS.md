@@ -1,6 +1,6 @@
 # Source Control mod: requirements and current state
 
-Version 0.4.6, as of 2026-12-08. This document describes what the mod is for, how it is built, and every behaviour implemented so far, written as requirements another agent can extend or test against. Where this document and the code disagree, the code under `hooks/` is authoritative; update this file when behaviour changes.
+Version 0.5.0, as of 2026-12-16. This document describes what the mod is for, how it is built, and every behaviour implemented so far, written as requirements another agent can extend or test against. Where this document and the code disagree, the code under `hooks/` is authoritative; update this file when behaviour changes.
 
 ## 1. Purpose
 
@@ -20,6 +20,8 @@ Business rules that apply everywhere:
 
 In scope and built: the pane with its Source Control and Graph tabs, the `⋯` menu, stash, branch operations, commit extras, remote operations, AI commit message generation.
 
+The `sc-pane.json` configuration file (section 4.12) is built for its `generate` and `message` sections. Its `commit`, `branches`, `pane` and `graph` sections are designed in `docs/configuration.md` and not built (OPEN-17).
+
 Visual design: the **Source Control Panel Redesign** canvas (https://claude.ai/artifact/GH9Fptjpu6J51ewirXickC; dark 360 px boards for a clean tree, changes to commit, and ahead/behind) is the reference for the Source Control tab's layout, order, copy and behaviour. The Source Control tab follows it since 0.3.0. The older `sc-pane redesign` canvas (https://claude.ai/artifact/NGyYR37bSy2xFhF7e7NBvY, a dark 420 px frame) stays the reference for the Graph tab, which the new canvas does not draw. The engine draws Box, Text and native Buttons rather than HTML, so pixel detail (fills, full-width buttons, single-side borders, icons inside buttons, overlays) is approximated; section 8 lists what differs (OPEN-9 to OPEN-14).
 
 Out of scope (needs an editor rather than a pane): diff viewer, line-level staging, 3-way merge editor, blame, worktrees, clone, tags, remote management (add/remove remote), merge/rebase abort.
@@ -38,19 +40,22 @@ Out of scope (needs an editor rather than a pane): diff viewer, line-level stagi
 | `hooks/store.ts` | Declares every `$.state` atom and the only functions that read or write them (`readPaneView`, `readGraphView`, `refresh`, `run`, `setUi`, …) |
 | `hooks/git.ts` | `git()`, `gitOrThrow()`, `failure()`: every git call goes through here |
 | `hooks/repo.ts` | `readRepo()` and `isCurrentRepo()` |
-| `hooks/helpers/` | Pure functions, no `$`: `parse.ts` (git output), `lanes.ts` (graph layout, lanes carried under an open commit), `branches.ts` (picker options, graph refs, ref labels), `tree.ts` (folder tree of changes), `text.ts` (cutting, wrapping, ages, message text), `view.ts` (colours, icons, `toKit`, `shortcut`, `menuWidth`) |
-| `hooks/actions/` | Git operations by area, each `($, …)`: `files`, `commit`, `message` (Generate), `remote`, `branch`, `stash`, `graph`, `panes` |
+| `hooks/config.ts` | `loadSettings()`: finds and reads the sc-pane.json files, re-reading one only when its size or time changes, and keeps the result in the `config` atom (FR-CFG-1) |
+| `hooks/helpers/` | Pure functions, no `$`: `parse.ts` (git output), `lanes.ts` (graph layout, lanes carried under an open commit), `branches.ts` (picker options, graph refs, ref labels), `tree.ts` (folder tree of changes), `text.ts` (cutting, wrapping, ages, message text), `view.ts` (colours, icons, `toKit`, `shortcut`, `menuWidth`), `config.ts` (checking a sc-pane.json text, presets, `resolveSettings`), `template.ts` (filling templates, the parts schema, exclude patterns) |
+| `hooks/actions/` | Git operations by area, each `($, …)`: `files`, `commit`, `message` (Generate), `remote`, `branch`, `stash`, `graph`, `panes`, `config` (Create config file) |
 | `hooks/ui/pane.ts` | `drawPane`: draws the tab the store says is shown |
 | `hooks/ui/common.tsx` | Components both tabs use: `TopBar` (tabs), `Toast` (status line), `ConfirmCard`, `MenuCard` (dropdowns, from groups of `MenuEntry`), `Icon`, `HoverActions`, `CountPill` |
 | `hooks/ui/sourceControl/` | `SourceControlPane.tsx` (container) and its sections: `BranchSection` (picker, sync state, remote buttons, Sync hint), `CommitSection` (message box, commit button and menu), `Changes` (list, tree and the clean-tree state), `SectionHeader`, `Stashes`, `CommitList`, `MoreMenu` |
 | `hooks/ui/graph/` | `GraphPane.tsx` (container), `GraphRow` (and `Lanes`), `CommitPanel` |
 | `types/index.d.ts` | State contract: every `$.state` value the module reads or writes |
-| `tests/sc-pane.test.ts` | Engine tests with a fake git (21 tests) |
+| `tests/sc-pane.test.ts` | Engine tests with a fake git (30 tests) |
+| `schema/sc-pane.schema.json` | JSON Schema for sc-pane.json (`generate` and `message`), served from the repository's `main` branch for editors' autocomplete |
 | `.claude-plugin/types/` | Engine-generated API types; regenerated, never edited |
 | `.claude-plugin/marketplace.json` | Makes the repository its own marketplace (plugin source `./`) |
 | `.claude/CLAUDE.md` | Project instructions for Claude; imports this file (kept out of the root, where `plugin validate` flags it) |
 | `.claude/REQUIREMENTS.md` | This document |
 | `README.md`, `LICENSE`, `CHANGELOG.md` | Public documentation, MIT licence, release notes |
+| `docs/configuration.md` | User reference for `sc-pane.json`; its `commit`, `branches`, `pane` and `graph` sections are marked planned (OPEN-17) |
 | `package.json` | Dev tooling: TypeScript and the check scripts |
 | `.github/workflows/ci.yml` | Runs `plugin validate --strict` and `plugin test` on pushes and pull requests |
 
@@ -83,10 +88,11 @@ Local development: clone the repository and register the clone in `~/.claude/set
 | `notice` | `Notice \| null` | Last result line, `ok` or `error` |
 | `ui` | `PaneUi` | Shown tab (`changes` or `graph`), list or tree view, collapsed sections and folders, the open dropdown (`menu`: `commit`, or `remote` for Pull only / Push only), pending confirmation, branch search text, `⋯` menu (`main` or `branch`), inline form |
 | `graph` | `GraphState` | Graph scope, page size, rows, selected commit and its files, naming/confirm state, the hash Copy last put on the clipboard |
+| `config` | `ConfigState` | The last resolve of the sc-pane.json files: the `Settings` in force, the problems found, the stamps (root, `/config` options, each file's path, time and size) they were read at, and whether the repository holds its own file (FR-CFG-1) |
 
 Rules:
 
-- State outlives a module reload. Every reader tolerates values saved by older versions: `isCurrentRepo()` treats an old-shape `repo` as missing, and `ui`/`graph` are merged over defaults before use.
+- State outlives a module reload. Every reader tolerates values saved by older versions: `isCurrentRepo()` treats an old-shape `repo` as missing, and `ui`/`graph`/`config` are merged over defaults before use.
 - `refresh()` writes `repo` only when it changed (it compares the JSON of the old and new read), so the 5 s timer does not redraw the pane while the user types.
 - Render hooks never write state; handlers and other events do.
 
@@ -99,6 +105,8 @@ The repository is re-read:
 3. After every Claude turn (`turn.complete`), the graph too while the Graph tab shows.
 4. After every action, and on the ↻ buttons.
 
+The sc-pane.json files are checked at session start, on each 5 s tick while the pane is open, after every Claude turn, on Source Control's ↻ and when Generate or Create config file runs: two `stat`s, and a read only of a file whose time or size changed (FR-CFG-1).
+
 ## 4. Functional requirements
 
 IDs are stable; reference them in commits and tests.
@@ -110,7 +118,7 @@ IDs are stable; reference them in commits and tests.
 | FR-PANE-1 | `/sc-pane` opens the pane (`$.ui.open({ id: 'sc-pane' })`) on its Source Control tab. It also opens automatically at session start in a git repository. |
 | FR-PANE-2 | The pane has two tabs in its top bar, **Source Control** and **Graph**; the shown one is semibold (on a translucent ground on desktop), the other a dim button (`tab-changes`, `tab-graph`). `/sc-pane-graph`, or the Graph tab, shows the Graph tab and reads the history. There is no separate Graph pane. |
 | FR-PANE-3 | Outside a git repository the pane shows "This folder is not a git repository." with a refresh button; while an old-shape state is being replaced it shows "Reading the repository…". |
-| FR-PANE-4 | Top bar, right side. Source Control: ↻ refresh (`refresh`, hotkey `r`) and `⋯` (`more`, hotkey `m`), both grey buttons at full strength (NFR-14); the list/tree choice moved into the `⋯` menu in 0.3.0 (FR-CHG-7). Graph: ↻ refresh (`graph-refresh`, hotkey `r`). Hotkeys follow NFR-13. |
+| FR-PANE-4 | Top bar, right side. Source Control: ↻ refresh (`refresh`, hotkey `r`) and `⋯` (`more`, hotkey `m`), both grey buttons at full strength (NFR-14); the list/tree choice moved into the `⋯` menu in 0.3.0 (FR-CHG-7). Graph: ↻ refresh (`graph-refresh`, hotkey `r`). Source Control's ↻ also re-reads the sc-pane.json files (FR-CFG-1). Hotkeys follow NFR-13. |
 | FR-PANE-5 | One status line: the `busy` label (accent colour) while an action runs, otherwise the last `notice`: a result is a green ✓ and the message dimmed, a refusal or failure the message in amber, with a grey **✕** (`dismiss`) to clear it. It sits under the commit button on Source Control and under the scope picker on Graph (OPEN-10). Generate's busy label shows under the message box instead. Starting an action clears the notice and closes menus, forms and confirmations. |
 | FR-PANE-6 | Only one action runs at a time (`run()` refuses while `busy` is set). |
 
@@ -152,11 +160,13 @@ IDs are stable; reference them in commits and tests.
 
 | ID | Requirement |
 |---|---|
-| FR-MSG-1 | A row with **COMMIT MESSAGE** and **✦ Generate** right beside it (FR-MSG-2), then a six-row Input (`key="message"`, twice the height it had until 0.4.2, placeholder "Describe your changes") holding the whole message, subject on the first line. Every change is saved to the draft losslessly (`draftOf`, `messageText`). Enter commits; the field's own button beside it reads **↵** (`submitLabel`, OPEN-12); a newline is typed as in the prompt box. Under the box, only when there is something to say: Generate's progress, or "Subject n/72" in amber once the subject passes 72 characters. |
-| FR-MSG-2 | **✦ Generate** (`generate`, hotkey `g`, right beside the COMMIT MESSAGE label; dimmed on a clean tree, where it says why) writes the message with `$.model.complete`; while it runs, "Writing a message from your diff…" shows under the box in the accent colour. It describes the staged diff when anything is staged, otherwise the working tree including the content of untracked files. The diff is capped at 40,000 characters and each untracked file at 4,000. |
-| FR-MSG-3 | The prompt includes the last 15 commit subjects and the first commitlint config found in the root (`commitlint.config.*`, `.commitlintrc*`), so the result follows the repo's type and scope conventions (BR-4). |
-| FR-MSG-4 | Model and body are configurable (`userConfig.model`: `haiku` default, `sonnet`, `opus`; `userConfig.includeBody`: default true). Settings key: `pluginConfigs["sc-pane@<marketplace>"]`, or `sc-pane@inline` for a local copy. |
-| FR-MSG-5 | The reply is cleaned (code fences and quotes stripped) and split into subject and body (`parseMessage`). API errors and empty replies become error notices. |
+| FR-MSG-1 | A row with **COMMIT MESSAGE** and **✦ Generate** right beside it (FR-MSG-2), then a six-row Input (`key="message"`, twice the height it had until 0.4.2, placeholder "Describe your changes") holding the whole message, subject on the first line. Every change is saved to the draft losslessly (`draftOf`, `messageText`). Enter commits; the field's own button beside it reads **↵** (`submitLabel`, OPEN-12); a newline is typed as in the prompt box. Under the box, only when there is something to say: Generate's progress, or "Subject n/limit" in amber once the subject passes the limit (`message.subjectMaxLength`, 72 by default; FR-CFG-2). |
+| FR-MSG-2 | **✦ Generate** (`generate`, hotkey `g`, right beside the COMMIT MESSAGE label; dimmed on a clean tree, where it says why) writes the message with `$.model.complete`; while it runs, "Writing a message from your diff…" shows under the box in the accent colour. It describes the staged diff when anything is staged, otherwise the working tree including the content of untracked files. The diff is capped at 40,000 characters and each untracked file at 4,000. Files matching `generate.exclude` keep their names in the `--stat` summary and are listed as left out, but their content stays out of the diff and the untracked reads (FR-CFG-4). |
+| FR-MSG-3 | The prompt includes the last 15 commit subjects and the first commitlint config found in the root (`commitlint.config.*`, `.commitlintrc*`), so the result follows the repo's type and scope conventions (BR-4). `generate.instructions` is added to the end of the system prompt, in both modes (FR-MSG-6). |
+| FR-MSG-4 | Model, effort and body are configurable: `userConfig.model` (`haiku` default, `sonnet`, `opus`) and `userConfig.includeBody` (default true) in `/config`, then `generate.model` (any alias or model id), `generate.effort` (`low` default) and `message.body` in the sc-pane.json files (FR-CFG-2). Settings key for `/config`: `pluginConfigs["sc-pane@<marketplace>"]`, or `sc-pane@inline` for a local copy. |
+| FR-MSG-5 | Without a template, the reply is cleaned (code fences and quotes stripped) and split into subject and body (`parseMessage`). API errors and empty replies become error notices. |
+| FR-MSG-6 | Template mode, when `message.preset` or `message.subject` is set (FR-CFG-3): the model is asked for the template's parts only (`type`, `scope`, `summary`, `details`, as the template uses them) with a JSON `schema` (`partsSchema`: every part required, `type` and `scope` as enums when listed), and told the room left for `summary` (`subjectMaxLength` minus the template's fixed text with the longest type and scope). The answer is read as JSON (`parseParts`, the first `{…}` when the provider did not apply the schema); `{ticket}` (`ticketFrom`) and `{branch}` come from git; `fillMessage` puts the draft together. |
+| FR-MSG-7 | Template mode refuses, with an error notice and the box unchanged: an answer that is not an object of strings holding every part ("did not answer in the expected shape"), a `type` outside `message.types`, a `scope` outside `message.scopes`. |
 
 ### 4.6 Commit actions
 
@@ -185,7 +195,7 @@ IDs are stable; reference them in commits and tests.
 
 | ID | Requirement |
 |---|---|
-| FR-MENU-1 | `⋯` toggles a dropdown card under the top bar, right-aligned, in four groups: remote (FR-REM-6), stash (FR-STA-1, FR-STA-2), **Branches…** (`more-branch`), which swaps the list for the branch commands (FR-BOP-*) plus **‹ Back**, and **View as tree** / **View as list** (`view`, FR-CHG-7). On desktop the card floats over the content instead of pushing it down: a `position="absolute"` Box (`floating-menu`) at the top right of the Box that holds everything under the top bar, drawn as that Box's last child, on a solid ground (`MENU_GROUND`, the design's dark dropdown fill). On the terminal, and for a form (FR-MENU-2), the card sits in the flow under the top bar (OPEN-9). On desktop a dim `─` rule, cut at the card's edge, parts the groups, so the floating card has a set width (`menuWidth`, from its longest label); the commit ▾ and Sync ⋯ cards span their area, as before. Each command is the app's plain button, its hover as wide as its label (OPEN-16). On the terminal a blank row parts the groups. |
+| FR-MENU-1 | `⋯` toggles a dropdown card under the top bar, right-aligned, in four groups: remote (FR-REM-6), stash (FR-STA-1, FR-STA-2), **Branches…** (`more-branch`), which swaps the list for the branch commands (FR-BOP-*) plus **‹ Back**, and **View as tree** / **View as list** (`view`, FR-CHG-7) with **Create config file** (`more-config`, FR-CFG-6). On desktop the card floats over the content instead of pushing it down: a `position="absolute"` Box (`floating-menu`) at the top right of the Box that holds everything under the top bar, drawn as that Box's last child, on a solid ground (`MENU_GROUND`, the design's dark dropdown fill). On the terminal, and for a form (FR-MENU-2), the card sits in the flow under the top bar (OPEN-9). On desktop a dim `─` rule, cut at the card's edge, parts the groups, so the floating card has a set width (`menuWidth`, from its longest label); the commit ▾ and Sync ⋯ cards span their area, as before. Each command is the app's plain button, its hover as wide as its label (OPEN-16). On the terminal a blank row parts the groups. |
 | FR-MENU-2 | Commands that need input replace the menu with a form card (`ui.prompt`): a title, a Select and/or Input as needed, then **Cancel** and the primary action. Enter in the Input submits. |
 | FR-MENU-3 | Commands that cannot run draw dimmed and explain why when pressed (for example "Nothing is staged.", "There are no stashes yet."). |
 
@@ -224,6 +234,19 @@ IDs are stable; reference them in commits and tests.
 | FR-GR-8 | Changed files (status letter, path cut from the start, `+a −r`): `git diff --name-status -z` and `--numstat -z` against the first parent (`parseNameStatus`), or `git diff-tree --root` for the root commit. Up to 50 files with status letter and +/− counts. |
 | FR-GR-9 | Commit actions, in the design's order: **Check out** (`graph-checkout`, `git switch --detach <hash>`, warns that commits there belong to no branch); **Branch here…** (`graph-branch`, name Input; `git switch -c <name> <hash>`); **Cherry-pick** (`git cherry-pick [-m 1] <hash>`); **Revert** (`git revert --no-edit [-m 1] <hash>`). Check out, cherry-pick and revert confirm first, in amber text with **Cancel** and the action. `-m 1` is added for merge commits. **Copy** copies the full hash (`git rev-parse`) with `$.ui.copy`; only a failure shows in the status line. |
 | FR-GR-10 | After a graph action the repository and the graph re-read. |
+
+### 4.12 Configuration file (`sc-pane.json`)
+
+The user reference, with every setting, is `docs/configuration.md`. This release builds the `generate` and `message` sections; `commit`, `branches`, `pane` and `graph` are planned (OPEN-17).
+
+| ID | Requirement |
+|---|---|
+| FR-CFG-1 | Two files: the repository's `<root>/.claude/sc-pane.json` and the user's `sc-pane.json` in `CLAUDE_CONFIG_DIR`, else in `.claude` under `HOME`, else under `USERPROFILE` (`loadSettings`). Each is found with `fs.exists` and `fs.stat` and read only when its time or size changed since the last read (stamps in the `config` atom). A file is checked key by key (`parseConfig`): invalid JSON keeps nothing; a value of the wrong type or outside its allowed set, an unknown placeholder, an invalid regular expression or an unknown key is reported and left out, the rest applies; `commit`, `branches`, `pane` and `graph` are reported as "not supported in this version yet"; `$schema` is ignored. Problems are reported once, as an error notice naming the file ("This repository's sc-pane.json: …", "Your sc-pane.json: …", then "(and n more)"), when they first appear: at session start, on the timer, after a turn, on ↻, or as Generate's notice instead of its result line. A file that cannot be read counts as absent; loading never throws. |
+| FR-CFG-2 | Order (`resolveSettings`): built-in defaults (`DEFAULT_SETTINGS`), then `/config` (`model`, `includeBody`), then the user file, then the repository file. `generate`, `message` and `message.ticket` merge key by key; any other value, lists included, replaces the earlier one whole. A preset fills what no file sets. `message.subjectMaxLength` is a whole number from 20 to 200. |
+| FR-CFG-3 | Templates: `message.subject` must hold `{summary}` and may use `{type}`, `{scope}`, `{ticket}`, `{branch}`; `message.body` is a list of lines (any placeholder) or `false` for a subject alone. In the subject an empty placeholder takes `( )` or `[ ]` directly around it and doubled spaces close up (`fillSubject`); in the body a line whose placeholders are all empty is dropped and blank lines never repeat, lead or trail (`fillBody`). Presets (`PRESETS`): `conventional` (`{type}({scope}): {summary}`, commitlint config-conventional's eleven types), `jira` (`{ticket} {summary}`, ticket `[A-Z][A-Z0-9]+-\d+`), `plain` (`{summary}`); each with body `["{details}"]`. `message.ticket.fromBranch` takes the first group of its match, else the whole match. |
+| FR-CFG-4 | `generate.exclude` takes `.gitignore`-style patterns: no slash matches the name in any folder, a slash anchors to the root, a trailing slash means a folder only. `excludePathspecs` turns each into `:(exclude,glob)` pathspecs, adding a `/**` form because a glob pathspec does not reach inside a folder it names; `isExcluded` applies the same rule to a path and each folder above it, for untracked files read from disk. |
+| FR-CFG-5 | With no file, an empty one or one that is invalid JSON, Generate behaves as before the file existed: no template, no schema, the `/config` model and body choice. |
+| FR-CFG-6 | **Create config file** (`more-config`, last group of the `⋯` menu) writes `<root>/.claude/sc-pane.json` with `fs.write(…, { ifVersion: 0 })`, so an existing file is never replaced; the file holds `$schema` (`SCHEMA_URL`) and empty `generate` and `message`, and no values, so the repository's file overrides nobody's own choices. Dimmed, explaining why, once the repository has the file. |
 
 ## 5. User-visible text conventions
 
@@ -285,10 +308,19 @@ Current tests (all pass, each loops over the desktop and terminal surfaces where
 19. FR-CHG-7 the tree view groups changes by folder and stages a folder at once (view chosen in the ⋯ menu)
 20. FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent ones and searches the rest
 21. FR-BR-1 FR-BR-2 lists local and remote branches and switches between them
+22. FR-CFG-1 parseConfig keeps the settings that pass and reports the rest
+23. FR-CFG-2 settings apply in order: defaults, /config, your file, then the repository file
+24. FR-CFG-3 templates drop empty placeholders with their brackets and lines (also the ticket, the parts asked for, and reading the answer)
+25. FR-CFG-4 exclude patterns follow .gitignore rules for git and for untracked files
+26. FR-MSG-6 FR-CFG-2 Generate fills the repository's template from the model's parts (user file's model and effort, repository's instructions, schema enums, the room for the summary, excluded content, the subject warning at `subjectMaxLength`)
+27. FR-MSG-7 Generate refuses an answer outside the allowed types or not in the expected shape
+28. FR-CFG-5 a broken file is reported once and Generate works as it does without one
+29. FR-CFG-6 FR-MENU-1 Create config file writes the starter once
+30. FR-CFG-6 Create config file is dimmed once the repository has the file
 
-Pure helpers are imported in tests from their modules (`hooks/helpers/lanes`, `parse`, `text`, `branches`, `tree`), not from `register.tsx`.
+Pure helpers are imported in tests from their modules (`hooks/helpers/lanes`, `parse`, `text`, `branches`, `tree`, `config`, `template`), not from `register.tsx`.
 
-Test pattern: `fakeGit(calls, statusText, { stashes, isPushed })` answers each git subcommand and records calls; `ran(calls, command)` returns the arguments of the commands the pane ran, minus the reads made on every refresh. Pane state persists between mounts within one test, so reset anything a test changes (for example the graph scope) before the next surface.
+Test pattern: `fakeGit(calls, statusText, { stashes, isPushed })` answers each git subcommand and records calls; `ran(calls, command)` returns the arguments of the commands the pane ran, minus the reads made on every refresh. Pane state persists between mounts within one test, so reset anything a test changes (for example the graph scope) before the next surface. Every engine test starts with `configFiles(on, files)`, which answers `env.get` (`HOME`), `fs.exists`, `fs.stat` and `fs.read` for the sc-pane.json files it is given and says no other file exists, so a developer's own `~/.claude/sc-pane.json` cannot change a result. The harness refuses a second hook on the same event, so a test does not hook `fs.exists` itself. The fake root `C:/repo` is relative off Windows and reaches hooks under the working directory; match paths by their end (`isPath`).
 
 Real-data replay: capture real `git` output from a large repository (100+ remote branches, merge-heavy history) into a scratch test that answers `process.run` with it (the test runner does not run real git), then call `ui.drawn()` on both surfaces, in both views and both tabs, with a menu and a commit open. This found the 64-option and control-character refusals, which the fake data missed. Read captured files as UTF-8; Latin-1 turns non-ASCII names into control characters.
 
@@ -312,3 +344,5 @@ Real-data replay: capture real `git` output from a large repository (100+ remote
 | OPEN-14 | The design stretches the branch picker and the commit button to the pane's width and sets Fetch, Pull and Push in three equal columns. Native buttons and Selects keep their own width, so they sit at the left. Whether a stretched Box can widen them is unverified. | Needs live check |
 | OPEN-15 | The commit menu board also shows **Save message as draft**. It is not built: the box saves the message as it is typed and keeps it across reloads (FR-MSG-1, section 3.3), so the item would do nothing. The board should drop it. | Design to change |
 | OPEN-16 | A menu command's hover is the app's own, as wide as its label; the design lights the whole row. Tried in 0.4.5: padding each label with no-break spaces past its row, cut at the row's edge. The app cut every padded label with an ellipsis, so an … showed after each command (seen 8 December 2026); dropped in 0.4.6. A Box hover tint on the row would light the row while only the label presses. | Engine limit |
+| OPEN-17 | `sc-pane.json` configuration file: a repository file (`<root>/.claude/sc-pane.json`) and a user file (`~/.claude/sc-pane.json`, or under `CLAUDE_CONFIG_DIR`), applied in order over the built-in defaults and the `userConfig` options, the repository file last. Covers the model and its effort, extra instructions, diff exclusions, commit message templates and presets that the plugin fills from the model's parts (structured output), allowed types and scopes, the ticket taken from the branch name, sign-off, protected branches, branch prefixes and pattern, and pane and graph preferences. A broken file or value is reported and ignored, never blanking the pane (BR-5). Built in 0.5.0 for `generate` and `message` (section 4.12). Still planned: `commit` (sign-off), `branches` (protected, prefixes, pattern), `pane` (open on start, view, refresh interval, auto-fetch) and `graph` (page size, scope), designed in `docs/configuration.md`. When one is built: add its keys to `parseConfig` and the schema, FR rows and tests, and drop its "planned" mark in the doc. The schema's URL serves from the repository's `main` branch, so editors only find it once this change is pushed there. | Partly built |
+| OPEN-18 | Publish passes its remote to `git push -u` explicitly (origin, else the first remote; FR-REM-1, FR-READ-9), which overrides `branch.<name>.pushRemote` and `remote.pushDefault` in the user's git config. It should use those first, and offer a remote picker when there are two or more remotes and neither is set. | Not built |

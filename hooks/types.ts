@@ -12,7 +12,10 @@ import type {
 
 import type { FileChange, Repo } from '../types'
 
-export type Settings = { model: string; includeBody: boolean }
+export type { Settings } from '../types'
+
+// The `/config` options (the manifest's `userConfig`), the first layer under the sc-pane.json files.
+export type ConfigOptions = { model: string; includeBody: boolean }
 
 export type RunInit = { cwd?: string; stdin?: string; timeoutMs?: number }
 

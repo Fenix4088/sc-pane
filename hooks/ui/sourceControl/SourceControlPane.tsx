@@ -7,23 +7,24 @@ import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../ac
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
 import { refreshGraph } from '../../actions/graph'
+import { refreshWithSettings } from '../../actions/panes'
+import { createConfig } from '../../actions/config'
 import { generate } from '../../actions/message'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
-import { GENERATING } from '../../constants'
+import { GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
 import { draftOf, plural, splitPath } from '../../helpers/text'
 import { plainOnTerminal, shortcut } from '../../helpers/view'
 import {
   clearNotice,
   editPrompt,
   readPaneView,
-  requireRepo,
   run,
   setDraft,
   setNotice,
   setUi,
 } from '../../store'
-import type { Kit, OnPress, Settings, StashMode } from '../../types'
+import type { ConfigOptions, Kit, OnPress, StashMode } from '../../types'
 import { ConfirmCard, TopBar, Toast, type TabActions } from '../common'
 import { BranchSection, type BranchActions } from './BranchSection'
 import { Changes, CleanTree, type ChangesActions } from './Changes'
@@ -92,9 +93,9 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
   }
 }
 
-export async function drawSourceControl($: EngineInterface, kit: Kit, settings: Settings) {
+export async function drawSourceControl($: EngineInterface, kit: Kit, options: ConfigOptions) {
   const { Box, Text, Button } = kit
-  const { stored, repo, draft, busy, notice, ui } = await readPaneView($)
+  const { stored, repo, draft, busy, notice, ui, config } = await readPaneView($)
 
   // Handler factories: each returns a press handler, so nothing runs while drawing.
   const act = (label: string, action: () => Promise<void>) => () => {
@@ -130,7 +131,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
       label="↻"
       plain={plainOnTerminal(kit)}
       hotkey={shortcut(kit, 'r')}
-      onPress={act('Refreshing…', () => requireRepo($).then(() => undefined))}
+      onPress={act('Refreshing…', () => refreshWithSettings($, options))}
     />
   )
 
@@ -179,7 +180,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
         await run($, 'Committing…', () => commitWithNotice($))
       })()
     },
-    generate: act(GENERATING, () => generate($, settings)),
+    generate: act(GENERATING, () => generate($, options)),
     commit: act('Committing…', () => commitWithNotice($)),
     toggleMenu: show({ menu: ui.menu === 'commit' ? null : 'commit', more: null, prompt: null }),
     commitAll: act('Committing…', () => commitWithNotice($, 'all')),
@@ -240,6 +241,9 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
     submit: submitPrompt,
     closePrompt: show({ prompt: null }),
     toggleView: show({ view: isTree ? 'list' : 'tree', more: null }),
+    createConfig: config.hasRepoFile
+      ? tell(`${REPO_CONFIG} already exists in this repository.`)
+      : act('Creating the config file…', () => createConfig($, options)),
   }
 
   const asked = askedOf(repo, ui.confirm)
@@ -263,6 +267,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
       group={ui.more}
       prompt={ui.prompt}
       view={ui.view}
+      hasConfigFile={config.hasRepoFile}
       isFloating={isMenuFloating}
       actions={more}
     />
@@ -295,6 +300,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, settings: 
           kit={kit}
           repo={repo}
           draft={draft}
+          subjectLimit={config.settings?.subjectMaxLength ?? SUBJECT_LIMIT}
           isGenerating={isGenerating}
           isMenuOpen={ui.menu === 'commit'}
           actions={commit}

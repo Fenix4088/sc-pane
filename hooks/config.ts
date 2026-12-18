@@ -14,6 +14,8 @@ import type { ConfigOptions } from './types'
 export type LoadedSettings = { settings: Settings; problems: string[]; fresh: string[] }
 
 const NO_FILE = 'none'
+// Part of the stamps, so settings saved by a version that resolved fewer keys (before `hooks`) are resolved again.
+const SETTINGS_SHAPE = 2
 
 function trimSlash(path: string): string {
   return path.replace(/[\\/]+$/, '')
@@ -55,14 +57,14 @@ export async function loadSettings($: EngineInterface, root: string, options: Co
   const userPath = await userConfigPath($)
   const userStamp = await stampOf($, userPath)
   const repoStamp = await stampOf($, repoPath)
-  const stamps = JSON.stringify([root, options, userPath, userStamp, repoStamp])
+  const stamps = JSON.stringify([SETTINGS_SHAPE, root, options, userPath, userStamp, repoStamp])
 
   const saved = await readConfigState($)
   if (saved.settings && saved.stamps === stamps) return { settings: saved.settings, problems: saved.problems, fresh: [] }
 
   const sources = [
-    { label: 'Your sc-pane.json', path: userPath, stamp: userStamp },
-    { label: "This repository's sc-pane.json", path: repoPath, stamp: repoStamp },
+    { label: 'Your sc-pane.json', path: userPath, stamp: userStamp, source: 'user' as const },
+    { label: "This repository's sc-pane.json", path: repoPath, stamp: repoStamp, source: 'repo' as const },
   ]
   const layers: ConfigLayer[] = []
   const problems: string[] = []
@@ -70,7 +72,7 @@ export async function loadSettings($: EngineInterface, root: string, options: Co
     if (!source.path || source.stamp === NO_FILE) continue
     try {
       const parsed = parseConfig(await $.fs.read(source.path))
-      layers.push(parsed.layer)
+      layers.push({ ...parsed.layer, source: source.source })
       problems.push(...parsed.problems.map(problem => `${source.label}: ${problem}`))
     } catch (error) {
       problems.push(`${source.label} could not be read (${errorText(error)})`)

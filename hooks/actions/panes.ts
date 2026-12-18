@@ -5,9 +5,11 @@ import { loadSettingsAndReport } from '../config'
 import { PANE, TITLE } from '../constants'
 import { isBusy, readTab, refresh, requireRepo, setUi } from '../store'
 import type { ConfigOptions } from '../types'
+import { refreshDiff } from './diff'
+import { refreshGitHooks } from './gitHooks'
 import { refreshGraph } from './graph'
 
-// One pane with two tabs, Source Control and Graph (FR-PANE-1, FR-PANE-2).
+// One pane with three tabs, Source Control, Graph and Git hooks (FR-PANE-1, FR-PANE-2).
 export async function openPane($: EngineInterface, tab: PaneUi['tab'] = 'changes') {
   await setUi($, { tab })
   return $.ui.open({ id: PANE, title: TITLE })
@@ -32,15 +34,26 @@ export async function runGraphCommand($: EngineInterface) {
   return { text: 'Commit graph opened.' }
 }
 
+export async function runHooksCommand($: EngineInterface) {
+  await refresh($).catch(() => null)
+  await openPane($, 'hooks')
+  await refreshGitHooks($).catch(() => null)
+
+  return { text: 'Git hooks opened.' }
+}
+
 // Answers a pane command that threw or ran out of time, so the person sees why instead of a skipped hook.
 export function commandFailed() {
   return { text: 'Could not open the pane. Run the command again, or press ↻ in the pane if it opened.' }
 }
 
-// ↻ on Source Control: the repository and the sc-pane.json files read again.
+// ↻ on Source Control and on Git hooks: the repository, the sc-pane.json files, the hooks and the open diff read
+// again.
 export async function refreshWithSettings($: EngineInterface, options: ConfigOptions) {
   const repo = await requireRepo($)
   await loadSettingsAndReport($, repo.root, options)
+  await refreshGitHooks($)
+  await refreshDiff($)
 }
 
 // Picks up edits made outside the session (an editor, a terminal) while the pane is open, sc-pane.json included.
@@ -50,7 +63,10 @@ export async function refreshOpenPanes($: EngineInterface, options: ConfigOption
 
   const repo = await refresh($)
   if (repo) await loadSettingsAndReport($, repo.root, options)
-  if ((await readTab($)) === 'graph') await refreshGraph($)
+  const tab = await readTab($)
+  if (tab === 'changes') await refreshDiff($)
+  if (tab === 'graph') await refreshGraph($)
+  if (tab === 'hooks') await refreshGitHooks($)
 }
 
 // After Claude's turn: the files may have changed under the pane.
@@ -59,4 +75,8 @@ export async function refreshAfterTurn($: EngineInterface, options: ConfigOption
   if (repo) await loadSettingsAndReport($, repo.root, options)
   const isGraphShown = (await isPaneOpen($).catch(() => false)) && (await readTab($)) === 'graph'
   if (isGraphShown) await refreshGraph($).catch(() => undefined)
+  // Claude may have added or changed hooks; the Source Control menus read whether any would run.
+  if (repo) await refreshGitHooks($).catch(() => undefined)
+  // Claude may have edited, staged or committed the file the diff view shows.
+  if (repo) await refreshDiff($).catch(() => undefined)
 }

@@ -42,7 +42,8 @@ export type Repo = {
 // message, or one saved by an earlier version) is drawn under a blank line.
 export type Draft = { subject: string; body: string }
 
-export type Notice = { kind: 'ok' | 'error'; text: string }
+// `link: 'hooks'` marks a hook's failure: the status line then offers Details, which opens the Git hooks tab.
+export type Notice = { kind: 'ok' | 'error'; text: string; link?: 'hooks' }
 
 // The ⋯ menu: its main list, or the branch commands under Branches….
 export type MoreMenu = 'main' | 'branch'
@@ -58,7 +59,7 @@ export type Prompt = {
 // dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
 // branch search's text while it is open, the ⋯ menu and its form.
 export type PaneUi = {
-  tab: 'changes' | 'graph'
+  tab: 'changes' | 'graph' | 'hooks'
   view: 'list' | 'tree'
   collapsed: string[]
   menu: 'commit' | 'remote' | null
@@ -66,6 +67,20 @@ export type PaneUi = {
   branchFilter: string | null
   more: MoreMenu | null
   prompt: Prompt | null
+}
+
+// The file the Source Control tab shows as a diff in place of its lists (FR-DIFF-*): its path, which side
+// (`staged`: the index against HEAD; `changes`: the working tree against the index, or a whole untracked file),
+// and what was read. `text` holds unified-diff hunks for the Code element, null while reading; `note` says why
+// there are none to draw (a binary file, a mode change, conflicts); `isCut` marks hunks cut to fit the pane, with
+// `lines` the diff lines kept.
+export type FileDiff = {
+  path: string
+  side: 'staged' | 'changes'
+  text: string | null
+  note: string | null
+  isCut: boolean
+  lines: number
 }
 
 export type GraphCommit = {
@@ -110,6 +125,21 @@ export type Settings = {
   scopes: string[] | null
   subjectMaxLength: number
   ticketPattern: string | null
+  hooks: HookSettings
+}
+
+// Which sc-pane.json file set a value: the user's own or the repository's.
+export type ConfigSource = 'user' | 'repo'
+
+// sc-pane.json's `hooks` section (FR-HOOK-*): on unless a file turns it off, events to skip, and the folders to
+// take hooks from in place of the one git uses. `…From` names the file that set the value, for the tab's words
+// and the once-per-repository question (FR-HOOK-6).
+export type HookSettings = {
+  enabled: boolean
+  enabledFrom: ConfigSource | null
+  skip: string[]
+  paths: string[] | null
+  pathsFrom: ConfigSource | null
 }
 
 // The last resolve of the sc-pane.json files: the settings, the problems found in them, the stamps of the files
@@ -121,6 +151,42 @@ export type ConfigState = {
   hasRepoFile: boolean
 }
 
+// One hook file found (FR-HOOK-2). `file` is what runs (Husky 9: its wrapper in .husky/_), `source` the file shown
+// and read for commands (Husky 9: .husky/<event>); both relative to the root where they are under it.
+// `state`: `active` runs; `inactive` sits in a folder git does not use; `blocked` cannot start, `problem` says why.
+// `argv` starts it, `fromRepoFile` marks a folder the repository's sc-pane.json named.
+export type GitHook = {
+  event: string
+  file: string
+  source: string
+  folder: string
+  commands: string[]
+  rules: string[]
+  state: 'active' | 'inactive' | 'blocked'
+  problem: string | null
+  argv: string[] | null
+  fromRepoFile: boolean
+}
+
+// The last run of an event's hooks: when it ended, whether every hook passed, and the last lines they printed.
+export type HookRun = { isOk: boolean; at: number; lines: string[] }
+
+// The last read of the repository's hooks (FR-HOOK-2), and each event's last run. `gitFolder` is where git takes
+// hooks from; `manager` names the tool that set them up (Husky); `looked` lists the folders read, for the empty
+// state; `trust` is the answer to the once-per-repository question for the repository file's folders.
+export type GitHooksState = {
+  root: string | null
+  gitFolder: string | null
+  manager: string | null
+  hooks: GitHook[]
+  tools: string[]
+  looked: string[]
+  problems: string[]
+  repoFolders: string[]
+  trust: 'allowed' | 'denied' | null
+  runs: Record<string, HookRun>
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'sc-pane': {
@@ -129,8 +195,10 @@ declare module 'claude-code' {
       busy: string | null
       notice: Notice | null
       ui: PaneUi
+      diff: FileDiff | null
       graph: GraphState
       config: ConfigState
+      gitHooks: GitHooksState
     }
   }
 }

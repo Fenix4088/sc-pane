@@ -1,13 +1,15 @@
 // Entry point: reads the options and wires every hook. The work lives in the modules it imports:
-// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its two tabs).
+// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its three tabs).
 import type { Register } from 'claude-code'
 
+import { refreshGitHooks } from './actions/gitHooks'
 import {
   commandFailed,
   openPane,
   refreshAfterTurn,
   refreshOpenPanes,
   runGraphCommand,
+  runHooksCommand,
   runPaneCommand,
 } from './actions/panes'
 import { loadSettingsAndReport } from './config'
@@ -33,10 +35,15 @@ export const register: Register = (on, options) => {
       name: 'sc-pane-graph',
       description: 'Open the Source Control pane on its Graph tab: branch lanes, and actions on a commit',
     })
+    await $.command.register({
+      name: 'sc-pane-hooks',
+      description: "Open the Source Control pane on its Git hooks tab: the repository's hooks and their last runs",
+    })
 
     const repo = await refresh($).catch(() => null)
     if (repo) {
       await loadSettingsAndReport($, repo.root, configOptions).catch(() => undefined)
+      await refreshGitHooks($).catch(() => undefined)
       void openPane($)
     }
 
@@ -49,6 +56,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'sc-pane' }, async $ => runPaneCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-graph' }, async $ => runGraphCommand($)).catch(commandFailed)
+  on('command.run', { command: 'sc-pane-hooks' }, async $ => runHooksCommand($)).catch(commandFailed)
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)

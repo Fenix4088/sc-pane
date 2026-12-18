@@ -13,6 +13,8 @@ export type MoreActions = {
   tell: (text: string) => OnPress
   pull: OnPress
   push: OnPress
+  // Push without hooks: pre-push is skipped this once (FR-HOOK-5).
+  pushNoHooks: OnPress
   fetch: OnPress
   pullRebase: OnPress
   fetchPrune: OnPress
@@ -34,6 +36,8 @@ type Props = {
   prompt: Prompt | null
   view: PaneUi['view']
   hasConfigFile: boolean
+  // A pre-push hook would run, so the remote group offers Push without hooks (FR-HOOK-5).
+  canPushWithoutHooks?: boolean
   // The command lists float over the content (desktop); a form always sits in the flow.
   isFloating?: boolean
   actions: MoreActions
@@ -67,6 +71,7 @@ function MainCommands(props: Props) {
   const remote: MenuEntry[] = [
     { id: 'menu-pull', label: 'Pull', hotkey: 'l', isBlocked: !repo.upstream, onPress: repo.upstream ? actions.pull : noUpstream },
     { id: 'menu-push', label: 'Push', hotkey: 'p', onPress: actions.push },
+    ...(props.canPushWithoutHooks ? [{ id: 'menu-push-no-hooks', label: 'Push without hooks', onPress: actions.pushNoHooks }] : []),
     { id: 'menu-fetch', label: 'Fetch', hotkey: 'f', onPress: actions.fetch },
     {
       id: 'remote-pull-rebase',

@@ -5,9 +5,9 @@ import { MENU_GROUND, RULE, TINT, TONE } from '../constants'
 import { menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
-export type TabActions = { showChanges: OnPress; showGraph: OnPress }
+export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress }
 
-// The top bar: the two tabs on the left, the tab's own buttons on the right (FR-PANE-4).
+// The top bar: the three tabs on the left, the tab's own buttons on the right (FR-PANE-2, FR-PANE-4).
 export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabActions; children?: JSX.Children }) {
   const { Box } = props.kit
   const { tab, actions } = props
@@ -17,6 +17,7 @@ export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabAction
       <Box flexDirection="row" gap="xs" alignItems="center">
         <Tab kit={props.kit} id="changes" label="Source Control" isCurrent={tab === 'changes'} onPress={actions.showChanges} />
         <Tab kit={props.kit} id="graph" label="Graph" isCurrent={tab === 'graph'} onPress={actions.showGraph} />
+        <Tab kit={props.kit} id="hooks" label="Git hooks" isCurrent={tab === 'hooks'} onPress={actions.showHooks} />
       </Box>
       <Box flexDirection="row" gap="xs" alignItems="center">
         {props.children}
@@ -38,7 +39,8 @@ function Tab(props: { kit: Kit; id: string; label: string; isCurrent: boolean; o
 
 // The status line: the running action in the accent colour, else the last result with ✕ to dismiss it.
 // A result is a green ✓ and the message dimmed; a refusal or failure is the message in amber (FR-PANE-5).
-export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | null; onDismiss: OnPress }) {
+// A hook's failure offers Details, which opens the Git hooks tab, where `onDetails` is given (FR-HOOK-7).
+export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | null; onDismiss: OnPress; onDetails?: OnPress }) {
   const { Box, Text, Button } = props.kit
   if (props.busy) {
     return (
@@ -63,18 +65,23 @@ export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | n
           {props.notice.text}
         </Text>
       </Box>
+      {props.notice.link === 'hooks' && props.onDetails && (
+        <Button key="notice-details" label="Details" plain={plainOnTerminal(props.kit)} onPress={props.onDetails} />
+      )}
       <Button key="dismiss" label="✕" plain={plainOnTerminal(props.kit)} onPress={props.onDismiss} />
     </Box>
   )
 }
 
-// A question in an amber-bordered card, the words in the text colour, Cancel then the action on the right (BR-1).
+// A question in an amber-bordered card, the words in the text colour, Cancel (or `cancelLabel`) then the action on
+// the right (BR-1).
 export function ConfirmCard(props: {
   kit: Kit
   text: string
   confirmKey: string
   cancelKey: string
   confirmLabel: string
+  cancelLabel?: string
   onConfirm: OnPress
   onCancel: OnPress
 }) {
@@ -84,7 +91,7 @@ export function ConfirmCard(props: {
     <Box flexDirection="column" gap="sm" borderStyle="round" borderColor="warning" paddingX={1}>
       <Text>{props.text}</Text>
       <Box flexDirection="row" gap="sm" justifyContent="flex-end">
-        <Button key={props.cancelKey} label="Cancel" onPress={props.onCancel} />
+        <Button key={props.cancelKey} label={props.cancelLabel ?? 'Cancel'} onPress={props.onCancel} />
         <Button key={props.confirmKey} label={props.confirmLabel} variant="primary" onPress={props.onConfirm} />
       </Box>
     </Box>

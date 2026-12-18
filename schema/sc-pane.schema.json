@@ -84,6 +84,30 @@
           }
         }
       }
+    },
+    "hooks": {
+      "description": "The repository's git hooks that the pane runs when you commit and push from it: pre-commit, commit-msg and pre-push.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Whether the pane runs the repository's hooks. Default: true. With false, commits and pushes from the pane skip them; the built-in commitlint check still runs.",
+          "type": "boolean"
+        },
+        "skip": {
+          "description": "Hooks the pane leaves out, for example a pre-push that runs a long test suite.",
+          "type": "array",
+          "items": { "enum": ["pre-commit", "commit-msg", "pre-push"] },
+          "uniqueItems": true
+        },
+        "paths": {
+          "description": "Folders to take hooks from instead of the one git uses, relative to the repository's top folder. A hook in two of them runs from both, in this order. Folders named in a repository's own file run only after you say yes once.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "examples": [[".githooks"]]
+        }
+      }
     }
   }
 }

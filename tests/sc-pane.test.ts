@@ -3,6 +3,8 @@ import type { On, ProcessRunResult } from 'claude-code'
 
 import { refPills } from '../hooks/helpers/branches'
 import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
+import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/diff'
+import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, prePushLine } from '../hooks/helpers/gitHooks'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
 import { parseGraph } from '../hooks/helpers/parse'
 import {
@@ -77,13 +79,51 @@ function fail(stderr: string): { value: ProcessRunResult } {
 
 type Call = { argv: readonly string[]; stdin?: string }
 
-type Fake = { stashes?: string; isPushed?: boolean }
+// What git prints for one file in the diff view: a one-line change for src/Button.tsx, two lines for any other.
+function fileDiff(path: string): string {
+  const body = path === 'src/Button.tsx' ? ['@@ -1 +1 @@', '-old', '+new'] : ['@@ -1,2 +1,2 @@', ' # Title', '-old line', '+new line']
 
-// A fake git: answers what the pane reads, and records every call.
+  return [`diff --git a/${path} b/${path}`, 'index 1111111..2222222 100644', `--- a/${path}`, `+++ b/${path}`, ...body, ''].join('\n')
+}
+
+const UNTRACKED_DIFF =
+  'diff --git a/notes/new file.md b/notes/new file.md\nnew file mode 100644\nindex 0000000..3333333\n' +
+  '--- /dev/null\n+++ b/notes/new file.md\n@@ -0,0 +1,2 @@\n+# Notes\n+hello\r\n'
+
+// `hooksPath` answers core.hooksPath; `failing` makes the hook of an event fail with that output; `notExecutable`
+// says no hook file is executable; `onHook` runs when a hook runs, so a commit-msg hook can change the message.
+type Fake = {
+  stashes?: string
+  isPushed?: boolean
+  hooksPath?: string
+  failing?: Record<string, string>
+  notExecutable?: boolean
+  onHook?: (event: string) => void
+}
+
+const HOOK_FILE = /(^|\/)(pre-commit|commit-msg|pre-push|post-merge)$/
+
+// A fake git: answers what the pane reads, and records every call. It also answers the executable check on hook
+// files and runs hooks (FR-HOOK-*): any command that is not git.
 function fakeGit(calls: Call[], statusText: () => string, fake: Fake = {}) {
   return async (_$: unknown, e: { argv: readonly string[]; init?: { stdin?: string } }) => {
     calls.push({ argv: e.argv, stdin: e.init?.stdin })
+    if (e.argv[0] === 'sh' && e.argv[1] === '-c') return ok(fake.notExecutable ? '' : e.argv.slice(4).join('\n'))
+    if (e.argv[0] !== 'git') {
+      const event = e.argv.find(arg => HOOK_FILE.test(arg))?.split('/').pop() ?? ''
+      fake.onHook?.(event)
+      const output = fake.failing?.[event]
+      return output === undefined
+        ? ok('')
+        : { value: { exitCode: 1, stdout: output, stderr: `husky - ${event} script failed (code 1)`, isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     const [, command, ...rest] = e.argv
+    if (command === '--exec-path') return ok('C:/Program Files/Git/mingw64/libexec/git-core\n')
+    if (command === 'config' && rest.includes('core.hooksPath')) return fake.hooksPath ? ok(`${fake.hooksPath}\n`) : fail('')
+    if (command === 'config' && rest[1]?.endsWith('.remote')) return ok('origin\n')
+    if (command === 'config' && rest[1]?.endsWith('.merge')) return ok('refs/heads/feature/scm\n')
+    if (command === 'rev-parse' && (rest[0] === '--git-common-dir' || rest[0] === '--git-dir')) return ok('.git\n')
+    if (command === 'remote' && rest[0] === 'get-url') return ok('git@example.com:me/app.git\n')
     if (command === 'stash' && rest[0] === 'list') return ok(fake.stashes ?? '')
     if (command === 'symbolic-ref') return ok('origin/main\n')
     if (command === 'branch' && rest[0] === '-r') return ok(fake.isPushed ? '  origin/feature/scm\n' : '')
@@ -98,6 +138,11 @@ function fakeGit(calls: Call[], statusText: () => string, fake: Fake = {}) {
       return ok(rest.includes('--cached') ? '3\t1\tsrc/Button.tsx\0' : '12\t4\tREADME.md\0')
     }
     if (command === 'diff' && rest.includes('--stat')) return ok(' src/Button.tsx | 4 ++--\n')
+    // The diff view's reads (FR-DIFF-2): an untracked file against nothing exits 1, as git does when they differ.
+    if (command === 'diff' && rest.includes('--no-index')) {
+      return { value: { exitCode: 1, stdout: UNTRACKED_DIFF, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (command === 'diff' && rest.includes('--no-color')) return ok(fileDiff(rest.at(-1) ?? ''))
     if (command === 'diff') return ok('diff --git a/src/Button.tsx b/src/Button.tsx\n-old\n+new\n')
     if (command === 'log' && rest.includes('HEAD..@{u}')) return ok(LOG_IN)
     if (command === 'log' && rest.includes('@{u}..HEAD')) return ok(LOG_OUT)
@@ -118,8 +163,30 @@ function isPath(path: string, file: string): boolean {
   return path === file || path.endsWith(`/${file}`)
 }
 
-function configFiles(on: On, files: Record<string, string> = {}) {
+// The folders and files under a path, from the files given, so hook folders list and exist (FR-HOOK-2).
+function childrenOf(files: Record<string, string>, path: string): Map<string, 'file' | 'dir'> {
+  const names = new Map<string, 'file' | 'dir'>()
+  for (const file of Object.keys(files)) {
+    const parts = file.split('/')
+    for (let at = 1; at < parts.length; at += 1) {
+      if (isPath(path, parts.slice(0, at).join('/'))) names.set(parts[at] ?? '', at === parts.length - 1 ? 'file' : 'dir')
+    }
+  }
+
+  return names
+}
+
+// `files` stays live: a test's own `fs.write` hook may add to it, and later reads see the change. `isWindows`
+// answers `session.machine` as a Windows host.
+function configFiles(on: On, files: Record<string, string> = {}, host: { isWindows?: boolean } = {}) {
   const textOf = (path: string) => Object.entries(files).find(([file]) => isPath(path, file))?.[1]
+
+  on('fs.list', async (_$, e) => ({
+    value: [...childrenOf(files, e.path ?? '')].map(([name, kind]) => ({ name, kind, size: 1, mtimeMs: 1, isLink: false })),
+  }))
+  on('session.machine', async () => ({
+    value: { sysname: host.isWindows ? 'Windows_NT' : 'Darwin', release: '', machine: 'arm64', packageManagers: [], runtimes: [] },
+  }))
 
   on('env.get', async (_$, e, next) => {
     if (e.name === 'HOME') return { value: HOME }
@@ -127,7 +194,7 @@ function configFiles(on: On, files: Record<string, string> = {}) {
 
     return next(e)
   })
-  on('fs.exists', async (_$, e) => ({ value: textOf(e.path) !== undefined }))
+  on('fs.exists', async (_$, e) => ({ value: textOf(e.path) !== undefined || childrenOf(files, e.path).size > 0 }))
   on('fs.stat', async (_$, e, next) => {
     const text = textOf(e.path)
 
@@ -567,7 +634,7 @@ test('FR-COM-5 amend and undo refuse a pushed commit and work on an unpushed one
   }
 })
 
-test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($, on) => {
+test('FR-CHG-1 FR-CHG-2 FR-MSG-2 shows changes and commits a generated message', async ($, on) => {
   configFiles(on)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => STATUS))
@@ -612,6 +679,13 @@ test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($
     await ui.press({ key: 'toggle:changes' })
     expect(await ui.find({ key: 'unstage:src/Button.tsx' })).toBeDefined()
     expect(await ui.find({ key: 'stage:notes/new file.md' })).toBeDefined()
+    // A row's actions are bare icons everywhere; the section's actions stay the desktop's grey buttons.
+    for (const key of ['unstage:src/Button.tsx', 'discard:README.md', 'stage:notes/new file.md']) {
+      expect((await ui.find({ key }))?.props.plain).toBe(true)
+    }
+    for (const key of ['unstage-all', 'discard-all', 'stage-all']) {
+      expect((await ui.find({ key }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+    }
     // A row leads with its status letter, then the name and its folder dimmed; tracked files end with line counts.
     expect((await ui.find({ key: 'changes:notes/new file.md' }))?.text).toMatch(/^U.*new file\.md.*notes/)
     expect((await ui.find({ key: 'staged:src/Button.tsx' }))?.text).toMatch(/^M.*Button\.tsx.*\+3.*−1$/)
@@ -641,7 +715,7 @@ test('FR-CHG-1 FR-MSG-2 shows changes and commits a generated message', async ($
   }
 })
 
-test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control and /sc-pane-graph on Graph', async ($, on) => {
+test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control, /sc-pane-graph on Graph and /sc-pane-hooks on Git hooks', async ($, on) => {
   configFiles(on)
   const calls: Call[] = []
   const opened: string[] = []
@@ -653,6 +727,7 @@ test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control and /sc-pane
 
   for (const [command, shownKey] of [
     ['sc-pane-graph', 'graph-refresh'],
+    ['sc-pane-hooks', 'hooks-refresh'],
     ['sc-pane', 'commit'],
   ] as const) {
     opened.length = 0
@@ -876,6 +951,7 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
     expect(await ui.find({ key: 'view' })).toBeUndefined()
     expect(await ui.find({ key: 'toggle:changes:dir:notes' })).toBeDefined()
     expect(await ui.find({ key: 'toggle:staged:dir:src' })).toBeDefined()
+    expect((await ui.find({ key: 'stage-dir:notes' }))?.props.plain).toBe(true)
     await ui.press({ key: 'stage-dir:notes' })
     expect(ran(calls, 'add')).toEqual([['--', 'notes']])
 
@@ -1251,6 +1327,582 @@ test('FR-CFG-6 Create config file is dimmed once the repository has the file', a
     await ui.press({ key: 'more-config' })
     expect(await ui.find({ text: /already exists in this repository/ })).toBeDefined()
     expect(writes).toEqual([])
+    await ui.unmount()
+  }
+})
+
+// A repository set up by Husky 9 (FR-HOOK-2): git uses .husky/_, whose wrappers run the person's .husky/<event>.
+const WRAPPER = '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n'
+const HUSKY: Record<string, string> = {
+  'C:/repo/.husky/_/h': '#!/usr/bin/env sh\n',
+  'C:/repo/.husky/_/pre-commit': WRAPPER,
+  'C:/repo/.husky/_/commit-msg': WRAPPER,
+  'C:/repo/.husky/_/pre-push': WRAPPER,
+  'C:/repo/.husky/_/post-merge': WRAPPER,
+  'C:/repo/.husky/pre-commit': 'npx lint-staged\n',
+  'C:/repo/.husky/commit-msg': 'npx --no -- commitlint --edit "$1"\n',
+  'C:/repo/.husky/pre-push': 'npm test\n',
+  'C:/repo/.husky/post-merge': 'npm install\n',
+  'C:/repo/package.json': JSON.stringify({ 'lint-staged': { '*.ts': ['eslint --fix', 'prettier --write'] } }),
+}
+const COMMITLINT_CLI = 'C:/repo/node_modules/@commitlint/cli/cli.js'
+
+function hookCalls(calls: Call[]) {
+  return calls.filter(call => call.argv.some(arg => HOOK_FILE.test(arg)) && call.argv[1] !== '-c')
+}
+
+// Keeps what the pane writes to a file (the commit message git hands commit-msg) where later reads find it.
+function keepWrites(on: On, files: Record<string, string>): { last: string } {
+  const written = { last: '' }
+  on('fs.write', async (_$, e) => {
+    written.last = e.path
+    files[e.path] = e.text
+
+    return { value: { isSet: true, version: 1 } }
+  })
+
+  return written
+}
+
+test('FR-HOOK-2 FR-HOOK-4 hook files are read and started the way git reads and starts them', () => {
+  expect(hookCommands('#!/usr/bin/env sh\n. "$(dirname -- "$0")/_/husky.sh"\n\n# lint first\nnpx lint-staged\nnpm test\n')).toEqual([
+    'npx lint-staged',
+    'npm test',
+  ])
+  expect(hookCommands(WRAPPER)).toEqual([])
+  expect(lintStagedRules({ '*.ts': ['eslint --fix', 'prettier --write'], '*.md': 'prettier --write', odd: 3 })).toEqual([
+    '*.ts → eslint --fix, prettier --write',
+    '*.md → prettier --write',
+  ])
+  // Colours stripped, a line redrawn in place kept as it ended, blank edges dropped.
+  expect(outputLines('\x1b[31m✖ eslint\x1b[39m\nworking…\rdone\n', 'husky - pre-commit script failed (code 1)\n', 40)).toEqual([
+    '✖ eslint',
+    'done',
+    '',
+    'husky - pre-commit script failed (code 1)',
+  ])
+  expect(outputLines('a\nb\nc\n', '', 2)).toEqual(['b', 'c'])
+
+  // macOS and Linux: an executable file starts itself; one that is not executable is skipped, as git skips it.
+  const unix = { isWindows: false, isExecutable: true, gitBin: null }
+  expect(hookLaunch('.husky/_/pre-commit', '', unix)).toEqual({ argv: ['.husky/_/pre-commit'] })
+  expect(hookLaunch('.git/hooks/pre-push', '', { ...unix, isExecutable: false })).toEqual({ problem: 'Not executable: git would skip it' })
+
+  // Windows: the program on the #! line, sh and bash from Git for Windows, a .exe directly, none without a #! line.
+  const gitBin = gitBinFrom('C:\\Program Files\\Git\\mingw64\\libexec\\git-core')
+  expect(gitBin).toBe('C:/Program Files/Git/bin')
+  expect(gitBinFrom('/usr/lib/git-core')).toBeNull()
+  const windows = { isWindows: true, isExecutable: false, gitBin }
+  expect(hookLaunch('.husky/_/pre-commit', '#!/usr/bin/env sh', windows)).toEqual({
+    argv: ['C:/Program Files/Git/bin/sh.exe', '.husky/_/pre-commit'],
+  })
+  expect(hookLaunch('.git/hooks/pre-push', '#!/bin/bash -e', windows)).toEqual({
+    argv: ['C:/Program Files/Git/bin/bash.exe', '-e', '.git/hooks/pre-push'],
+  })
+  expect(hookLaunch('.git/hooks/pre-push', '#!/usr/bin/env node', windows)).toEqual({ argv: ['node', '.git/hooks/pre-push'] })
+  expect(hookLaunch('.git/hooks/pre-commit.exe', '', windows)).toEqual({ argv: ['.git/hooks/pre-commit.exe'] })
+  expect(hookLaunch('.git/hooks/pre-commit', 'npm test', windows)).toEqual({ problem: "No #! line: git can't start it" })
+
+  expect(prePushLine('feature/scm', 'abc1234', 'refs/heads/feature/scm', null)).toBe(
+    'refs/heads/feature/scm abc1234 refs/heads/feature/scm 0000000000000000000000000000000000000000\n',
+  )
+})
+
+test('FR-HOOK-1 the hooks section turns hooks off, skips events and names folders, keeping the file that set each', () => {
+  const parsed = parseConfig(JSON.stringify({ hooks: { enabled: 'no', skip: ['pre-push', 'post-merge'], paths: [], colour: 1 } }))
+  expect(parsed.problems).toEqual([
+    'hooks.enabled must be true or false',
+    'hooks.skip lists post-merge: the pane runs only pre-commit, commit-msg, pre-push',
+    'hooks.paths must list at least one value',
+    'hooks.colour is not a setting',
+  ])
+  expect(parsed.layer).toEqual({ hooks: {} })
+
+  const options = { model: 'haiku', includeBody: true }
+  expect(resolveSettings(options, []).hooks).toEqual({ enabled: true, enabledFrom: null, skip: [], paths: null, pathsFrom: null })
+  const user = { ...parseConfig('{ "hooks": { "enabled": false, "paths": ["tools/hooks"] } }').layer, source: 'user' as const }
+  const repo = { ...parseConfig('{ "hooks": { "skip": ["pre-push"], "paths": [".githooks"] } }').layer, source: 'repo' as const }
+  expect(resolveSettings(options, [user, repo]).hooks).toEqual({
+    enabled: false,
+    enabledFrom: 'user',
+    skip: ['pre-push'],
+    paths: ['.githooks'],
+    pathsFrom: 'repo',
+  })
+})
+
+test('FR-HOOK-2 FR-PANE-2 the Git hooks tab lists what runs, what does not, and lint-staged rules', async ($, on) => {
+  configFiles(on, { ...HUSKY })
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS, { hooksPath: '.husky/_' }))
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+  await $.command.run({
+    command: 'sc-pane-hooks',
+    args: '',
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 80 },
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ key: 'hooks-refresh' })).toBeDefined()
+    expect(await ui.find({ text: /● Running from/ })).toBeDefined()
+    expect(await ui.find({ text: /^\.husky \(Husky\)$/ })).toBeDefined()
+    expect((await ui.find({ key: 'toggle:hooks-run' }))?.props.label).toBe('RUN BY THE PANE')
+    expect(await ui.find({ text: /^npx lint-staged$/ })).toBeDefined()
+    expect(await ui.find({ text: /^\*\.ts → eslint --fix, prettier --write$/ })).toBeDefined()
+    expect(await ui.find({ text: /^\.husky\/commit-msg$/ })).toBeDefined()
+    expect(await ui.find({ text: /^Not run yet$/ })).toBeDefined()
+    expect((await ui.find({ key: 'toggle:hooks-not-run' }))?.props.label).toBe('NOT RUN BY THE PANE')
+    expect(await ui.find({ text: /^Runs from the terminal only$/ })).toBeDefined()
+    // Husky's wrapper folder holds its own files too: `h` is no hook.
+    expect(await ui.find({ text: /\.husky\/_\/h/ })).toBeUndefined()
+    // Reading hooks never runs one.
+    expect(hookCalls(calls)).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('FR-HOOK-3 FR-HOOK-7 Commit runs pre-commit, then commit-msg on the message file, and commits what it left; a failure stops it', async ($, on) => {
+  const files: Record<string, string> = { ...HUSKY, [COMMITLINT_CLI]: '' }
+  configFiles(on, files)
+  const written = keepWrites(on, files)
+  const calls: Call[] = []
+  const fake: Fake = {
+    hooksPath: '.husky/_',
+    onHook: event => {
+      if (event === 'commit-msg') files[written.last] = `${files[written.last]}\nRefs: SCM-1\n`
+    },
+  }
+  on('process.run', fakeGit(calls, () => STATUS, fake))
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    fake.failing = undefined
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.input({ key: 'message', text: 'fix: focus ring', kind: 'change' })
+    await ui.press({ key: 'commit' })
+
+    const preCommit = calls.findIndex(call => call.argv[0] === '.husky/_/pre-commit')
+    const commitMsg = calls.findIndex(call => call.argv[0] === '.husky/_/commit-msg')
+    const committed = calls.findIndex(call => call.argv[1] === 'commit')
+    expect(preCommit).toBeGreaterThan(-1)
+    expect(commitMsg).toBeGreaterThan(preCommit)
+    expect(committed).toBeGreaterThan(commitMsg)
+    expect(calls[commitMsg]?.argv).toEqual(['.husky/_/commit-msg', '.git/COMMIT_EDITMSG'])
+    expect(calls[committed]?.stdin).toBe('fix: focus ring\n\nRefs: SCM-1\n')
+    // The commit-msg hook stands in for the built-in commitlint check, and a commit runs no pre-push.
+    expect(calls.some(call => call.argv[0] === 'node')).toBe(false)
+    expect(calls.some(call => call.argv[0] === '.husky/_/pre-push')).toBe(false)
+    expect(await ui.find({ text: /Committed abc1234/ })).toBeDefined()
+
+    // A failing pre-commit stops the commit before commit-msg; Details opens the tab with its output.
+    calls.length = 0
+    fake.failing = { 'pre-commit': '✖ eslint --fix:\nsrc/Button.tsx\n  12:7  error  Unexpected console statement' }
+    await ui.input({ key: 'message', text: 'fix: focus ring', kind: 'change' })
+    await ui.press({ key: 'commit' })
+    expect(ran(calls, 'commit')).toEqual([])
+    expect(calls.some(call => call.argv[0] === '.husky/_/commit-msg')).toBe(false)
+    expect(await ui.find({ text: /^pre-commit failed: commit stopped\.$/ })).toBeDefined()
+    await ui.press({ key: 'notice-details' })
+    expect(await ui.find({ text: /^Failed / })).toBeDefined()
+    expect((await ui.find({ key: 'hooks-output:hooks-run-0' }))?.props.label).toBe('▾ Output of the last run')
+    expect(await ui.find({ text: /Unexpected console statement/ })).toBeDefined()
+    expect(await ui.find({ text: /husky - pre-commit script failed/ })).toBeDefined()
+    // On the Git hooks tab the failure line has no Details: the output is already there.
+    expect(await ui.find({ text: /^pre-commit failed: commit stopped\.$/ })).toBeDefined()
+    expect(await ui.find({ key: 'notice-details' })).toBeUndefined()
+    await ui.press({ key: 'hooks-output:hooks-run-0' })
+    expect(await ui.find({ text: /Unexpected console statement/ })).toBeUndefined()
+    await ui.press({ key: 'hooks-output:hooks-run-0' })
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('FR-HOOK-1 FR-HOOK-5 hooks off keep the built-in commitlint check, skip leaves an event out, and Commit without hooks runs neither', async ($, on) => {
+  const files: Record<string, string> = { ...HUSKY, [COMMITLINT_CLI]: '' }
+  configFiles(on, files)
+  keepWrites(on, files)
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS, { hooksPath: '.husky/_' }))
+
+  for (const surface of SURFACES) {
+    delete files[USER_FILE]
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+
+    // Commit without hooks: no hook and no built-in check.
+    await ui.input({ key: 'message', text: 'chore: wip', kind: 'change' })
+    await ui.press({ key: 'commit-menu' })
+    expect((await ui.find({ key: 'commit-no-hooks' }))?.props.label).toBe('Commit without hooks')
+    await ui.press({ key: 'commit-no-hooks' })
+    expect(hookCalls(calls)).toEqual([])
+    expect(calls.some(call => call.argv[0] === 'node')).toBe(false)
+    expect(ran(calls, 'commit')).toHaveLength(1)
+
+    // Turned off in your file: no hook, the built-in check runs, the menu has no one-off item, the tab says why.
+    files[USER_FILE] = '{ "hooks": { "enabled": false } }'
+    await ui.press({ key: 'refresh' })
+    calls.length = 0
+    await ui.input({ key: 'message', text: 'chore: wip', kind: 'change' })
+    await ui.press({ key: 'commit' })
+    expect(hookCalls(calls)).toEqual([])
+    expect(calls.some(call => call.argv[0] === 'node')).toBe(true)
+    expect(ran(calls, 'commit')).toHaveLength(1)
+    await ui.press({ key: 'commit-menu' })
+    expect(await ui.find({ key: 'commit-no-hooks' })).toBeUndefined()
+    await ui.press({ key: 'commit-menu' })
+    await ui.press({ key: 'tab-hooks' })
+    expect(await ui.find({ text: /^● Turned off in$/ })).toBeDefined()
+    expect(await ui.find({ text: /^~\/\.claude\/sc-pane\.json$/ })).toBeDefined()
+    expect(await ui.find({ text: /^Off$/ })).toBeDefined()
+    await ui.press({ key: 'tab-changes' })
+
+    // Skipping pre-commit leaves commit-msg running.
+    files[USER_FILE] = '{ "hooks": { "skip": ["pre-commit"] } }'
+    await ui.press({ key: 'refresh' })
+    calls.length = 0
+    await ui.input({ key: 'message', text: 'chore: wip', kind: 'change' })
+    await ui.press({ key: 'commit' })
+    expect(hookCalls(calls).map(call => call.argv[0])).toEqual(['.husky/_/commit-msg'])
+    await ui.unmount()
+  }
+  delete files[USER_FILE]
+})
+
+test('FR-HOOK-3 FR-HOOK-5 Sync, Push and Publish run pre-push with the remote, its URL and the ref line; Push without hooks skips it', async ($, on) => {
+  configFiles(on, { ...HUSKY })
+  const calls: Call[] = []
+  let statusText = STATUS
+  on('process.run', async (_$, e) => {
+    if (e.argv[0] === 'git' && e.argv[1] === 'remote' && e.argv.length === 2) return ok('origin\n')
+
+    return fakeGit(calls, () => statusText, { hooksPath: '.husky/_' })(_$, e)
+  })
+
+  for (const surface of SURFACES) {
+    statusText = STATUS
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+
+    await ui.press({ key: 'sync' })
+    const prePush = calls.findIndex(call => call.argv[0] === '.husky/_/pre-push')
+    expect(calls[prePush]?.argv).toEqual(['.husky/_/pre-push', 'origin', 'git@example.com:me/app.git'])
+    expect(calls[prePush]?.stdin).toBe('refs/heads/feature/scm abc1234 refs/heads/feature/scm abc1234\n')
+    expect(calls.findIndex(call => call.argv[1] === 'push')).toBeGreaterThan(prePush)
+
+    // Push without hooks, beside Sync and in the ⋯ menu.
+    calls.length = 0
+    await ui.press({ key: 'remote-menu' })
+    await ui.press({ key: 'remote-push-no-hooks' })
+    expect(hookCalls(calls)).toEqual([])
+    expect(ran(calls, 'push')).toEqual([[]])
+    await ui.press({ key: 'more' })
+    expect((await ui.find({ key: 'menu-push-no-hooks' }))?.props.label).toBe('Push without hooks')
+    await ui.press({ key: 'more' })
+
+    // Publishing a new branch: the remote ref is the branch's own, and the remote holds no commit for it yet.
+    statusText = ['# branch.oid 1111111111111111111111111111111111111111', '# branch.head feature/scm', ''].join('\0')
+    await ui.press({ key: 'refresh' })
+    calls.length = 0
+    await ui.press({ key: 'publish' })
+    const published = calls.find(call => call.argv[0] === '.husky/_/pre-push')
+    expect(published?.stdin).toBe('refs/heads/feature/scm abc1234 refs/heads/feature/scm 0000000000000000000000000000000000000000\n')
+    expect(ran(calls, 'push')).toEqual([['-u', 'origin', 'HEAD']])
+    await ui.unmount()
+  }
+})
+
+test("FR-HOOK-6 folders the repository's sc-pane.json names run only after a yes, asked once; your own file's never ask", async ($, on) => {
+  const files: Record<string, string> = { 'C:/repo/tools/git-hooks/pre-commit': '#!/bin/sh\n./scripts/check-format.sh\n' }
+  configFiles(on, files)
+  const store = new Map<string, unknown>()
+  on('store.get', async (_$, e) => ({ value: store.get(e.key) }))
+  on('store.set', async (_$, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS))
+  const ranHook = () => calls.some(call => call.argv[0] === 'tools/git-hooks/pre-commit')
+  const commitNow = async (ui: { input: (input: { key: string; text: string; kind: 'change' }) => Promise<unknown> } & Presser) => {
+    calls.length = 0
+    await ui.input({ key: 'message', text: 'fix: focus ring', kind: 'change' })
+    await ui.press({ key: 'commit' })
+  }
+
+  for (const surface of SURFACES) {
+    store.clear()
+    delete files[USER_FILE]
+    files[REPO_FILE] = JSON.stringify({ hooks: { paths: ['tools/git-hooks'] } })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+
+    // The first commit stops before anything changes and asks.
+    await commitNow(ui)
+    expect(ranHook()).toBe(false)
+    expect(ran(calls, 'commit')).toEqual([])
+    expect(await ui.find({ text: /^Run the hooks in tools\/git-hooks, which this repository's sc-pane\.json names/ })).toBeDefined()
+    expect((await ui.find({ key: 'hooks-deny' }))?.props.label).toBe("Don't run")
+    await ui.press({ key: 'hooks-allow' })
+    expect(ranHook()).toBe(true)
+    expect(ran(calls, 'commit')).toHaveLength(1)
+
+    // Asked once: the next commit runs it without asking.
+    await commitNow(ui)
+    expect(await ui.find({ key: 'hooks-allow' })).toBeUndefined()
+    expect(ranHook()).toBe(true)
+
+    // The Git hooks tab can ask again; a no goes on without those hooks.
+    await ui.press({ key: 'tab-hooks' })
+    expect(await ui.find({ text: /You allowed the folders this repository's sc-pane\.json names/ })).toBeDefined()
+    await ui.press({ key: 'hooks-trust-reset' })
+    expect(await ui.find({ key: 'hooks-allow' })).toBeDefined()
+    await ui.press({ key: 'hooks-deny' })
+    expect(await ui.find({ text: /^Not run: you said no$/ })).toBeDefined()
+    await ui.press({ key: 'tab-changes' })
+    await commitNow(ui)
+    expect(ranHook()).toBe(false)
+    expect(ran(calls, 'commit')).toHaveLength(1)
+
+    // The same folder named in your own file runs without a question.
+    delete files[REPO_FILE]
+    files[USER_FILE] = JSON.stringify({ hooks: { paths: ['tools/git-hooks'] } })
+    store.clear()
+    await ui.press({ key: 'refresh' })
+    await commitNow(ui)
+    expect(await ui.find({ key: 'hooks-allow' })).toBeUndefined()
+    expect(ranHook()).toBe(true)
+    await ui.unmount()
+  }
+  delete files[USER_FILE]
+})
+
+test('FR-HOOK-2 FR-HOOK-4 the tab shows Husky not set up, a hook git would skip, and nothing found', async ($, on) => {
+  const files: Record<string, string> = {}
+  configFiles(on, files)
+  const calls: Call[] = []
+  const fake: Fake = {}
+  on('process.run', fakeGit(calls, () => STATUS, fake))
+
+  for (const surface of SURFACES) {
+    // A fresh clone before npm install: Husky's hooks are there, git does not use them.
+    for (const key of Object.keys(files)) delete files[key]
+    files['C:/repo/.husky/pre-commit'] = 'npx lint-staged\n'
+    fake.notExecutable = false
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'tab-hooks' })
+    expect(await ui.find({ text: /^● Not set up in this clone$/ })).toBeDefined()
+    expect(await ui.find({ text: /Run npm install to set Husky up/ })).toBeDefined()
+    expect((await ui.find({ key: 'toggle:hooks-inactive' }))?.props.label).toBe('INACTIVE')
+    expect(await ui.find({ text: /^Inactive$/ })).toBeDefined()
+
+    // A hook in the folder git uses that is not executable: git would skip it, and so does the pane.
+    files['C:/repo/.git/hooks/pre-push'] = '#!/bin/sh\nnpm test\n'
+    fake.notExecutable = true
+    await ui.press({ key: 'hooks-refresh' })
+    expect(await ui.find({ text: /^Not executable: git would skip it$/ })).toBeDefined()
+    await ui.press({ key: 'tab-changes' })
+    calls.length = 0
+    await ui.press({ key: 'sync' })
+    expect(hookCalls(calls)).toEqual([])
+
+    // No hooks anywhere: where the pane looked, and how to name another folder.
+    for (const key of Object.keys(files)) delete files[key]
+    await ui.press({ key: 'tab-hooks' })
+    await ui.press({ key: 'hooks-refresh' })
+    expect(await ui.find({ text: /^No git hooks found$/ })).toBeDefined()
+    expect(await ui.find({ text: /^Looked in \.git\/hooks, the folder git uses here/ })).toBeDefined()
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test("FR-HOOK-4 on Windows hooks start through the program on their #! line, sh from Git for Windows", async ($, on) => {
+  const files: Record<string, string> = { ...HUSKY }
+  configFiles(on, files, { isWindows: true })
+  keepWrites(on, files)
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => STATUS, { hooksPath: '.husky/_' }))
+
+  for (const surface of SURFACES) {
+    files['C:/repo/.husky/_/pre-push'] = WRAPPER
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.input({ key: 'message', text: 'fix: focus ring', kind: 'change' })
+    await ui.press({ key: 'commit' })
+    expect(hookCalls(calls).map(call => call.argv)).toEqual([
+      ['C:/Program Files/Git/bin/sh.exe', '.husky/_/pre-commit'],
+      ['C:/Program Files/Git/bin/sh.exe', '.husky/_/commit-msg', '.git/COMMIT_EDITMSG'],
+    ])
+    // Windows has no executable bit to check.
+    expect(calls.some(call => call.argv[1] === '-c')).toBe(false)
+
+    // A hook written for node starts with node; one with no #! line cannot start, as with git.
+    files['C:/repo/.husky/_/pre-push'] = '#!/usr/bin/env node\nrequire("./check")\n'
+    calls.length = 0
+    await ui.press({ key: 'sync' })
+    expect(hookCalls(calls).map(call => call.argv[0])).toEqual(['node'])
+    files['C:/repo/.husky/_/pre-push'] = 'npm test\n'
+    await ui.press({ key: 'tab-hooks' })
+    await ui.press({ key: 'hooks-refresh' })
+    expect(await ui.find({ text: /^No #! line: git can't start it$/ })).toBeDefined()
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('FR-DIFF-2 NFR-2 diffBody keeps the hunks alone, cuts them at a line and renumbers them, and says why there are none', () => {
+  const raw = [
+    'diff --git a/a.ts b/a.ts',
+    'index 1111111..2222222 100644',
+    '--- a/a.ts',
+    '+++ b/a.ts',
+    '@@ -1,3 +1,3 @@ function a()',
+    ' one',
+    '-two\r',
+    '+t\u0007wo\r',
+    ' three',
+    '@@ -10,2 +10,3 @@',
+    ' ten',
+    '+eleven',
+    ' twelve',
+    '',
+  ].join('\n')
+  const first = ['@@ -1,3 +1,3 @@ function a()', ' one', '-two', '+t wo', ' three']
+
+  // The header goes, \r and other control characters with it; the hunks stay as git wrote them.
+  expect(diffBody(raw)).toEqual({
+    text: [...first, '@@ -10,2 +10,3 @@', ' ten', '+eleven', ' twelve'].join('\n'),
+    note: null,
+    isCut: false,
+    lines: 7,
+  })
+  // Over the budget: cut at a line, the cut hunk counted again so it still parses.
+  expect(diffBody(raw, 75)).toEqual({ text: [...first, '@@ -10,1 +10,1 @@', ' ten'].join('\n'), note: null, isCut: true, lines: 5 })
+  // A first line longer than the budget is cut itself rather than lost.
+  const long = diffBody(`@@ -1 +1 @@\n+${'x'.repeat(100)}\n`, 50)
+  expect(long.text).toBe(`@@ -1,0 +1,1 @@\n+${'x'.repeat(36)}`)
+  expect(long.isCut).toBe(true)
+  // Output the engine cut short: the last hunk is counted from what arrived.
+  expect(diffBody('@@ -1,5 +1,5 @@\n a\n-b', 60_000, true)).toEqual({ text: '@@ -1,2 +1,1 @@\n a\n-b', note: null, isCut: true, lines: 2 })
+
+  // No hunks: the view says why.
+  expect(diffBody('diff --git a/logo.png b/logo.png\nindex 1..2 100644\nBinary files a/logo.png and b/logo.png differ\n')).toEqual({
+    text: '',
+    note: 'Binary file: there are no lines to compare.',
+    isCut: false,
+    lines: 0,
+  })
+  expect(diffBody('diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n').note).toBe('Only its mode changed, from 100644 to 100755.')
+  expect(diffBody('').note).toBe('No line changes to show.')
+
+  // Staged against HEAD, not staged against the index, untracked against nothing; never colours or a diff tool.
+  expect(diffArgs({ path: 'a b.ts', code: 'M' }, 'staged')).toEqual(['diff', '--cached', '--no-color', '--no-ext-diff', '--', 'a b.ts'])
+  expect(diffArgs({ path: 'a b.ts', code: 'M' }, 'changes')).toEqual(['diff', '--no-color', '--no-ext-diff', '--', 'a b.ts'])
+  expect(diffArgs({ path: 'new.md', code: 'U' }, 'changes')).toEqual(['diff', '--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', 'new.md'])
+})
+
+test('FR-DIFF-3 Previous and Next follow the lists, and the view follows a file to its other side', () => {
+  const files = [{ path: 'z.md', code: 'M' }, { path: 'src/b.ts', code: 'M' }, { path: 'src/a/c.ts', code: 'U' }]
+  const staged = [{ path: 'README.md', code: 'A' }]
+
+  expect(diffOrder(staged, files, false).map(one => `${one.side}:${one.path}`)).toEqual([
+    'staged:README.md',
+    'changes:z.md',
+    'changes:src/b.ts',
+    'changes:src/a/c.ts',
+  ])
+  // The tree view lists folders first, nested, and root files last.
+  expect(diffOrder(staged, files, true).map(one => one.path)).toEqual(['README.md', 'src/a/c.ts', 'src/b.ts', 'z.md'])
+
+  expect(diffSideNow(staged, files, { side: 'staged', path: 'README.md' })).toBe('staged')
+  expect(diffSideNow(staged, files, { side: 'changes', path: 'README.md' })).toBe('staged')
+  expect(diffSideNow(staged, files, { side: 'staged', path: 'z.md' })).toBe('changes')
+  expect(diffSideNow(staged, files, { side: 'changes', path: 'gone.ts' })).toBe(null)
+})
+
+test('FR-DIFF-1 FR-DIFF-4 a file opens its diff in place of the lists, steps through the files and follows a stage', async ($, on) => {
+  configFiles(on)
+  const calls: Call[] = []
+  let entries = CHANGED
+  on('process.run', fakeGit(calls, () => status('+2 -3', entries)))
+  // The last diff the view read: its calls carry --no-color, the refresh's --numstat reads do not.
+  const viewed = () => ran(calls, 'diff').filter(args => args.includes('--no-color')).at(-1)
+  const STAGED_DIFF = ['--cached', '--no-color', '--no-ext-diff', '--']
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    entries = CHANGED
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+
+    // A row's letter, name and folder are one card: pressing it shows the file's staged diff instead of the lists.
+    expect((await ui.find({ key: 'diff:staged:src/Button.tsx' }))?.type).toBe('Button')
+    expect((await ui.find({ key: 'diff:changes:notes/new file.md' }))?.text).toMatch(/^U.*new file\.md.*notes/)
+    await ui.press({ key: 'diff:staged:src/Button.tsx' })
+    expect(viewed()).toEqual([...STAGED_DIFF, 'src/Button.tsx'])
+    expect(await ui.find({ key: 'commit' })).toBeUndefined()
+    expect(await ui.find({ key: 'refresh' })).toBeDefined()
+    expect((await ui.find({ key: 'diff-file' }))?.text).toMatch(/^M.*Button\.tsx.*src.*\+3.*−1$/)
+    expect(await ui.find({ text: 'Staged: the index against the last commit' })).toBeDefined()
+    expect(await ui.find({ text: '1 of 3' })).toBeDefined()
+    const code = await ui.find({ type: 'Code' })
+    expect(code?.props.format).toBe('diff')
+    expect(code?.props.source).toBe('@@ -1,1 +1,1 @@\n-old\n+new')
+    expect((await ui.find({ key: 'diff-unstage' }))?.text).toBe('− Unstage')
+    expect((await ui.find({ key: 'diff-back' }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+    // Previous is dimmed at the first file and says why.
+    expect((await ui.find({ key: 'diff-prev' }))?.props.dimColor).toBe(true)
+    await ui.press({ key: 'diff-prev' })
+    expect(await ui.find({ text: 'This is the first changed file.' })).toBeDefined()
+
+    // Next: README.md against the index, then the untracked file against nothing, its \r gone.
+    await ui.press({ key: 'diff-next' })
+    expect(viewed()).toEqual(['--no-color', '--no-ext-diff', '--', 'README.md'])
+    expect(await ui.find({ text: 'Not staged: the working tree against the index' })).toBeDefined()
+    expect(await ui.find({ text: '2 of 3' })).toBeDefined()
+    await ui.press({ key: 'diff-next' })
+    expect(viewed()).toEqual(['--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', 'notes/new file.md'])
+    expect((await ui.find({ type: 'Code' }))?.props.source).toBe('@@ -0,0 +1,2 @@\n+# Notes\n+hello')
+    expect((await ui.find({ key: 'diff-discard' }))?.text).toBe('↺ Delete')
+    expect((await ui.find({ key: 'diff-next' }))?.props.dimColor).toBe(true)
+
+    // Staged from its diff, README.md moves to the staged side, and the view follows it there.
+    await ui.press({ key: 'diff-prev' })
+    entries = [CHANGED[0] ?? '', '1 M. N... 100644 100644 100644 aaa bbb README.md', CHANGED[2] ?? '']
+    await ui.press({ key: 'diff-stage' })
+    expect(ran(calls, 'add').at(-1)).toEqual(['--', 'README.md'])
+    expect(viewed()).toEqual([...STAGED_DIFF, 'README.md'])
+    expect(await ui.find({ text: 'Staged: the index against the last commit' })).toBeDefined()
+    expect(await ui.find({ text: '2 of 3' })).toBeDefined()
+
+    // Deleting the untracked file asks first; once the file has no changes left, the lists show again.
+    await ui.press({ key: 'diff-next' })
+    await ui.press({ key: 'diff-discard' })
+    expect(ran(calls, 'clean')).toEqual([])
+    expect(await ui.find({ text: 'Delete new file.md? It is not tracked, so this cannot be undone.' })).toBeDefined()
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    entries = entries.slice(0, 2)
+    await ui.press({ key: 'confirm:notes/new file.md' })
+    expect(ran(calls, 'clean')).toEqual([['-f', '--', 'notes/new file.md']])
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    expect(await ui.find({ key: 'commit' })).toBeDefined()
+    expect(await ui.find({ text: 'Deleted notes/new file.md.' })).toBeDefined()
+
+    // ‹ Back returns to the lists as well.
+    await ui.press({ key: 'diff:staged:README.md' })
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    await ui.press({ key: 'diff-back' })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    expect(await ui.find({ key: 'commit' })).toBeDefined()
+
     await ui.unmount()
   }
 })

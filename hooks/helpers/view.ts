@@ -16,6 +16,7 @@ export function toKit(elements: ElementTable, surface: RenderSurface): Kit {
     Input: surface !== 'mobile' && 'Input' in elements ? elements.Input : undefined,
     Select: surface !== 'mobile' && 'Select' in elements ? elements.Select : undefined,
     Svg: surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined,
+    Code: elements.Code,
   }
 }
 
@@ -25,7 +26,7 @@ export function shortcut(kit: Kit, key: string): string | undefined {
   return kit.isDesktop ? undefined : key
 }
 
-// A secondary button: the desktop's grey button, as the design draws ↻, ⋯ and the row and section actions;
+// A secondary button: the desktop's grey button, as the design draws ↻, ⋯ and the section actions;
 // on the terminal the bare label (`r: ↻`), which reads lighter than `[ ↻ ]` in a dense list.
 export function plainOnTerminal(kit: Kit): true | undefined {
   return kit.isDesktop ? undefined : true

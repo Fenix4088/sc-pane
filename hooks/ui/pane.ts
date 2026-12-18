@@ -3,9 +3,14 @@ import type { EngineInterface } from 'claude-code'
 
 import { readTab } from '../store'
 import type { ConfigOptions, Kit } from '../types'
+import { drawGitHooks } from './gitHooks/GitHooksPane'
 import { drawGraph } from './graph/GraphPane'
 import { drawSourceControl } from './sourceControl/SourceControlPane'
 
 export async function drawPane($: EngineInterface, kit: Kit, columns: number, options: ConfigOptions) {
-  return (await readTab($)) === 'graph' ? drawGraph($, kit, columns) : drawSourceControl($, kit, options)
+  const tab = await readTab($)
+  if (tab === 'graph') return drawGraph($, kit, columns)
+  if (tab === 'hooks') return drawGitHooks($, kit, options)
+
+  return drawSourceControl($, kit, options)
 }

@@ -1,25 +1,26 @@
 # sc-pane: Source Control for Claude Code
 
-A Source Control pane for Claude Code, with a Graph tab, modelled on VS Code's Source Control view and the Git Graph extension. Review and stage changes, write or generate a commit message, commit, push, pull, sync, switch and manage branches, stash, and read the commit history as a graph, all without leaving your Claude session.
+A Source Control pane for Claude Code, with Graph and Git hooks tabs, modelled on VS Code's Source Control view and the Git Graph extension. Review and stage changes, write or generate a commit message, commit, push, pull, sync, switch and manage branches, stash, read the commit history as a graph, and keep your repository's git hooks running, all without leaving your Claude session.
 
 It works in the terminal, the Claude desktop app's Code tab and the VS Code extension.
 
 ## Features
 
-- **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first.
+- **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first. Press a file to see its diff in the pane and step through the changed files.
 - **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, commit and sync, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
 - **✦ Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
 - **Sync:** fetch, pull, push, publish a new branch, and a one-click sync that pulls before it pushes. Incoming and outgoing commits are listed.
 - **Branches:** switch to local or remote branches (with search when there are more than 64), create, create from a base, rename, delete and merge.
 - **Stash:** stash with or without untracked files or only what is staged, then apply, pop or drop.
 - **Graph:** commit history with branch lanes; open a commit under its row to see its message and files, and to branch there, cherry-pick, revert, check it out or copy its hash.
-- **Commit checks:** if the repository has `@commitlint/cli` installed, messages are checked against its rules before committing.
+- **Git hooks:** your repository's pre-commit, commit-msg and pre-push hooks (Husky, lint-staged, a test suite) run when you commit and push from the pane, as they do from a terminal. The **Git hooks** tab lists each hook, what it runs and how its last run went. Turn them off or skip one in `sc-pane.json`, or use **Commit without hooks** and **Push without hooks** for one action.
+- **Commit checks:** if the repository has `@commitlint/cli` installed and no commit-msg hook the pane runs, messages are checked against its rules before committing.
 
 ## Requirements
 
-- Claude Code 2.1.287 or later (terminal), or the Claude desktop app's Code tab.
+- Claude Code 2.1.352 or later (terminal), or the Claude desktop app's Code tab. Earlier versions lack parts the pane uses (the Git hooks tab's host check, the diff view's `Code` element).
 - `git` on the PATH.
-- Node.js only if you want the commitlint check.
+- Node.js only if you want the commitlint check. Your git hooks need whatever their scripts use (Node.js and npm for Husky and lint-staged).
 
 ## Install
 
@@ -50,8 +51,9 @@ In a git repository the Source Control pane opens when the session starts. You c
 |---|---|
 | `/sc-pane` | The pane on its Source Control tab |
 | `/sc-pane-graph` | The pane on its Graph tab (also the **Graph** tab at the top of the pane) |
+| `/sc-pane-hooks` | The pane on its Git hooks tab (also the **Git hooks** tab at the top of the pane) |
 
-Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch. Enter in the message box commits.
+Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file. Enter in the message box commits.
 
 ## Settings
 
@@ -64,7 +66,7 @@ Change these in `/plugin` → **Installed** → **sc-pane** → **Configure opti
 
 ### Configuration file
 
-A `sc-pane.json` file sets how ✦ Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
+A `sc-pane.json` file sets how ✦ Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. Its `hooks` section turns the repository's git hooks off, skips one, or names the folders to take them from. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
 
 [docs/configuration.md](docs/configuration.md) lists every setting. Protected branches, branch prefixes and pane preferences are planned.
 
@@ -74,16 +76,18 @@ This plugin runs code on your machine with your permissions. Everything it does 
 
 **Commands it runs**
 
-- `git`, in the repository of your current session, for every read and every action you press. While a pane is open it re-reads the repository every 5 seconds and after each Claude turn. Git runs with terminal prompts and editors turned off, so it never waits for input. Network operations (fetch, pull, push) talk to your own git remotes with your existing git credentials.
-- `node <repo>/node_modules/@commitlint/cli/cli.js`, only when that file exists in your repository, to check a commit message before committing. This runs the commitlint installed in your repository. Repository git hooks (Husky and others) are never run.
+- `git`, in the repository of your current session, for every read and every action you press. While a pane is open it re-reads the repository every 5 seconds and after each Claude turn. Git runs with terminal prompts and editors turned off, so it never waits for input. Network operations (fetch, pull, push) talk to your own git remotes with your existing git credentials. Claude Code runs git with your repository's hooks turned off; the plugin runs them itself, as the next item describes.
+- Your repository's git hooks, only when you press a commit or push action: pre-commit and commit-msg for **Commit**, **Commit all**, **Commit and push** and **Amend**, and pre-push for **Push**, **Publish**, **Sync** and **Commit and push**. They come from the folder git uses (`core.hooksPath`, which Husky sets, or `.git/hooks`), or from the folders `hooks.paths` names in sc-pane.json. Each runs as you, in the repository's top folder, for up to 10 minutes, and does whatever its script does: Husky, lint-staged, a linter or a test suite. Folders that a repository's own sc-pane.json names run only after you say yes once. Turn hooks off with `"hooks": { "enabled": false }`. Reading hooks for the **Git hooks** tab runs none of them; on macOS and Linux it runs `sh` once to see which hook files are executable.
+- `node <repo>/node_modules/@commitlint/cli/cli.js`, only when that file exists in your repository and no commit-msg hook runs, to check a commit message before committing. This runs the commitlint installed in your repository.
 
 **Files it reads**
 
 - Untracked files in your repository, when you press **✦ Generate** with nothing staged, so their content can be described.
 - `commitlint.config.*` or `.commitlintrc*` in the repository root, when generating a message.
+- The repository's hook files, `package.json` and lint-staged's config, to show on the **Git hooks** tab what each hook runs, and whether `lefthook.yml` or `.pre-commit-config.yaml` exist. It reads them at session start, after each Claude turn, while the Git hooks tab is shown, and before each commit or push.
 - `.claude/sc-pane.json` in the repository and `sc-pane.json` in your Claude Code configuration folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), when they exist. To notice changes it checks their size and time every 5 seconds while the pane is open; it reads one again only when it has changed. To find your folder it reads the `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE` environment variables.
 
-The one file it writes is `.claude/sc-pane.json` in the repository, when you press **⋯ → Create config file**, and only if that file does not exist yet. Otherwise your repository changes only through the git commands above. **Copy hash** puts a commit hash on your clipboard.
+It writes two files. `.claude/sc-pane.json` in the repository, when you press **⋯ → Create config file**, and only if that file does not exist yet. And `.git/COMMIT_EDITMSG`, the file git itself uses for the message, when a commit-msg hook runs. Otherwise your repository changes only through the git commands and hooks above. Claude Code's own storage for plugins keeps your answer to running a repository's hook folders. **Copy hash** puts a commit hash on your clipboard.
 
 **Data sent to the model**
 

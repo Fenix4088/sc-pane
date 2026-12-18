@@ -1,8 +1,8 @@
 # Configuring sc-pane with `sc-pane.json`
 
-> **Status.** The `generate` and `message` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
+> **Status.** The `generate`, `message` and `hooks` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
 
-`sc-pane.json` sets how sc-pane writes commit messages and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
+`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
 
 ## Where the files go
 
@@ -149,7 +149,37 @@ The `conventional` types are the ones commitlint's `config-conventional` allows.
 
 #### With commitlint
 
-If the repository has a commitlint config, the plugin still sends it to the model, and still checks every commit against it before committing when `@commitlint/cli` is installed. A template that disagrees with commitlint produces messages commitlint refuses, so keep `types`, `scopes` and `subjectMaxLength` in line with its rules.
+If the repository has a commitlint config, the plugin still sends it to the model, and still checks every commit against it before committing when `@commitlint/cli` is installed. When the repository has a commit-msg hook that the pane runs (see `hooks`), that hook does the check instead, so commitlint does not run twice. A template that disagrees with commitlint produces messages commitlint refuses, so keep `types`, `scopes` and `subjectMaxLength` in line with its rules.
+
+### `hooks`: the repository's git hooks
+
+Claude Code runs git with the repository's hooks turned off, so the pane runs them itself when you commit and push from it:
+
+- **pre-commit** before **Commit**, **Commit all**, **Commit and push** and **Amend**;
+- **commit-msg** after it, with the message, which the hook may change;
+- **pre-push** before **Push**, **Publish**, **Sync** and **Commit and push**.
+
+A hook that fails stops the action. The status line says which one failed, and **Details** opens the **Git hooks** tab, which keeps the last lines each hook printed. Other hooks (post-merge, post-checkout and the rest) run only when you use git in a terminal.
+
+The pane runs the hooks git itself would run: those in the folder `core.hooksPath` names (Husky sets it when you run `npm install`), or else in `.git/hooks`. Hooks in a folder git does not use, such as `.husky` in a fresh clone before `npm install`, are listed on the Git hooks tab as inactive and never run. A hook starts the way git starts it: on macOS and Linux the file must be executable; on Windows the pane starts it with the program on its `#!` line, using Git for Windows' own `sh` and `bash`.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `enabled` | true or false | `true` | With `false`, commits and pushes from the pane skip the hooks. The built-in commitlint check still runs. |
+| `skip` | list of `pre-commit`, `commit-msg`, `pre-push` | none | Hooks the pane leaves out, for example a pre-push that runs a long test suite. |
+| `paths` | list of folders | none | Folders to take hooks from instead of the one git uses, relative to the repository's top folder. A hook found in two of them runs from both, in the order listed, and both must pass. |
+
+```json
+{
+  "hooks": {
+    "skip": ["pre-push"]
+  }
+}
+```
+
+For one commit or push, **Commit without hooks** in the commit ▾ menu and **Push without hooks** beside Sync or in the `⋯` menu skip the hooks and the built-in commitlint check, as `git commit --no-verify` does. They show only while a hook would run.
+
+A repository's own file can name hook folders with `paths`. Those are scripts someone else chose, so the pane asks once per repository, at the first commit or push that would run them, and remembers your answer for that list of folders. If the list changes, it asks again. **Ask again** on the Git hooks tab clears the answer. Folders named in your own file run without asking.
 
 ### `commit` (planned)
 
@@ -185,5 +215,5 @@ If the repository has a commitlint config, the plugin still sends it to the mode
 
 - **Which remote to push to.** Push goes where git sends it: the branch's push remote, then `remote.pushDefault`, then its upstream. To publish new branches to a remote other than `origin`, run `git config remote.pushDefault <remote>`. That setting belongs to each clone, which suits it, because remote names differ between clones. Publish does not honour `remote.pushDefault` yet (OPEN-18).
 - **Commit signing.** Signing with GPG can stop to ask for a passphrase, and the pane never lets git wait for input.
-- **Scripts and hooks.** The plugin runs no repository hooks or custom commands from configuration.
+- **Custom commands.** The plugin runs no commands of its own from configuration. `hooks.paths` only points it at hook folders, and their hooks run as git would run them.
 - **Replacing the prompt.** `generate.instructions` adds to the plugin's instructions and cannot replace them, because the plugin relies on the shape of the model's answer.

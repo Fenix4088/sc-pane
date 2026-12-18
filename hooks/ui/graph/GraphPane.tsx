@@ -3,6 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { GraphCommit, GraphState } from '../../../types'
+import { refreshGitHooks } from '../../actions/gitHooks'
 import {
   branchAtCommit,
   checkoutDetached,
@@ -39,13 +40,18 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   const edit = (change: Partial<GraphState>) => quietly(() => setGraph($, change))
   const reread = act('Reading history…', () => refreshGraph($))
 
-  const tabs: TabActions = { showChanges: () => void setUi($, { tab: 'changes' }), showGraph: reread }
+  // The tab moves at once and the hooks are read behind it, keeping the status line (a hook's failure and Details).
+  const showHooks = quietly(async () => {
+    await setUi($, { tab: 'hooks' })
+    await refreshGitHooks($)
+  })
+  const tabs: TabActions = { showChanges: () => void setUi($, { tab: 'changes' }), showGraph: reread, showHooks }
   const topBar = (
     <TopBar kit={kit} tab="graph" actions={tabs}>
       <Button key="graph-refresh" label="↻" plain={plainOnTerminal(kit)} hotkey={shortcut(kit, 'r')} onPress={reread} />
     </TopBar>
   )
-  const toast = <Toast kit={kit} busy={busy} notice={notice} onDismiss={() => void clearNotice($)} />
+  const toast = <Toast kit={kit} busy={busy} notice={notice} onDismiss={() => void clearNotice($)} onDetails={showHooks} />
 
   if (!repo) {
     return (

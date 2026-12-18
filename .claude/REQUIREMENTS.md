@@ -60,7 +60,7 @@ Out of scope (needs an editor rather than a pane): a side-by-side or editable di
 | `docs/configuration.md` | User reference for `sc-pane.json`; its `commit`, `branches`, `pane` and `graph` sections are marked planned (OPEN-17) |
 | `TODO.md` | Planned work not built yet, by requirement (hooks for merge, cherry-pick, revert, Graph actions and pulls; OPEN-19) |
 | `package.json` | Dev tooling: TypeScript and the check scripts |
-| `.github/workflows/ci.yml` | Runs `plugin validate --strict` and `plugin test` on pushes and pull requests |
+| `.github/workflows/ci.yml` | Runs `plugin validate --strict` and `plugin test` on pushes and pull requests, with Claude Code pinned to 2.1.352 (the version that wrote `.claude-plugin/types/`; 2.1.309 refused the tests' `session.machine` hook) |
 
 Local development: clone the repository and register the clone in `~/.claude/settings.json` (paths are absolute, separated by `;` on Windows and `:` elsewhere):
 

@@ -16,7 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Pinned so a Claude Code release cannot change the checks without a commit here
-      - run: npm install -g @anthropic-ai/claude-code@2.1.309
+      # Pinned so a Claude Code release cannot change the checks without a commit here. 2.1.352 wrote the engine
+      # types the code is checked against; 2.1.309 has no `session.machine` event, which the Git hooks tests use.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.352
       - run: claude plugin validate . --strict
       - run: claude plugin test .

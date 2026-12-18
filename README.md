@@ -18,7 +18,7 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 
 ## Requirements
 
-- Claude Code 2.1.287 or later (terminal), or the Claude desktop app's Code tab.
+- Claude Code 2.1.352 or later (terminal), or the Claude desktop app's Code tab. Earlier versions lack parts the pane uses (the Git hooks tab's host check, the diff view's `Code` element).
 - `git` on the PATH.
 - Node.js only if you want the commitlint check. Your git hooks need whatever their scripts use (Node.js and npm for Husky and lint-staged).
 

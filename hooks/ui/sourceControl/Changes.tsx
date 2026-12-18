@@ -138,9 +138,9 @@ function FolderRow(
       </Box>
       <HoverActions kit={props.kit}>
         {kind === 'staged' ? (
-          <Button key={`unstage-dir:${dir}`} label="−" plain={plainOnTerminal(props.kit)} onPress={actions.unstageDir(dir)} />
+          <Button key={`unstage-dir:${dir}`} label="−" plain onPress={actions.unstageDir(dir)} />
         ) : (
-          <Button key={`stage-dir:${dir}`} label="+" plain={plainOnTerminal(props.kit)} onPress={actions.stageDir(dir)} />
+          <Button key={`stage-dir:${dir}`} label="+" plain onPress={actions.stageDir(dir)} />
         )}
       </HoverActions>
     </Box>
@@ -148,6 +148,7 @@ function FolderRow(
 }
 
 // The status letter, the file name, its folder dimmed (list view), the row actions on hover, and the line counts.
+// Row actions are bare icons on every surface (FR-CHG-2); the section actions on the title row stay grey buttons.
 function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: number; showDir: boolean }) {
   const { Box, Text, Button } = props.kit
   const { kit, file, kind, actions } = props
@@ -179,11 +180,11 @@ function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: numb
       </Box>
       <HoverActions kit={kit}>
         {kind === 'staged' ? (
-          <Button key={`unstage:${file.path}`} label="−" plain={plainOnTerminal(props.kit)} onPress={actions.unstage(file)} />
+          <Button key={`unstage:${file.path}`} label="−" plain onPress={actions.unstage(file)} />
         ) : (
           [
-            <Button key={`discard:${file.path}`} label="↺" plain={plainOnTerminal(props.kit)} onPress={actions.ask(`file:${file.path}`)} />,
-            <Button key={`stage:${file.path}`} label="+" plain={plainOnTerminal(props.kit)} onPress={actions.stage(file)} />,
+            <Button key={`discard:${file.path}`} label="↺" plain onPress={actions.ask(`file:${file.path}`)} />,
+            <Button key={`stage:${file.path}`} label="+" plain onPress={actions.stage(file)} />,
           ]
         )}
       </HoverActions>

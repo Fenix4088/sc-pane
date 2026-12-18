@@ -1,7 +1,8 @@
 // sc-pane.json (FR-CFG-*): checks one file's text and resolves the files over the `/config` options. Pure, no `$`.
-import type { Effort, Settings } from '../../types'
+import type { ConfigSource, Effort, HookSettings, Settings } from '../../types'
 import { SUBJECT_LIMIT } from '../constants'
 import type { ConfigOptions } from '../types'
+import { RUN_EVENTS } from './gitHooks'
 import { isKnownPart, placeholdersOf } from './template'
 
 export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -25,8 +26,10 @@ export const PRESETS: Record<PresetName, Preset> = {
   plain: { subject: '{summary}', body: ['{details}'], types: null, ticketPattern: null },
 }
 
-// One file's settings after checking: only the keys that passed.
+// One file's settings after checking: only the keys that passed. `source` is set by the loader, so the hooks
+// settings know which file turned them off or named their folders (FR-HOOK-1).
 export type ConfigLayer = {
+  source?: ConfigSource
   generate?: { model?: string; effort?: Effort; instructions?: string; exclude?: string[] }
   message?: {
     preset?: PresetName
@@ -37,6 +40,7 @@ export type ConfigLayer = {
     subjectMaxLength?: number
     ticket?: { fromBranch?: string }
   }
+  hooks?: { enabled?: boolean; skip?: string[]; paths?: string[] }
 }
 
 export type ParsedConfig = { layer: ConfigLayer; problems: string[] }
@@ -64,6 +68,19 @@ function textList(value: unknown, key: string, isRequired = false): Checked<stri
   if (isRequired && items.length === 0) return { problem: `${key} must list at least one value` }
 
   return { value: items }
+}
+
+function yesNo(value: unknown, key: string): Checked<boolean> {
+  return typeof value === 'boolean' ? { value } : { problem: `${key} must be true or false` }
+}
+
+// Hook events the pane runs, for `hooks.skip`.
+function runEvents(value: unknown, key: string): Checked<string[]> {
+  const listed = textList(value, key)
+  if ('problem' in listed) return listed
+  const unknown = listed.value.find(event => !(RUN_EVENTS as readonly string[]).includes(event))
+
+  return unknown ? { problem: `${key} lists ${unknown}: the pane runs only ${RUN_EVENTS.join(', ')}` } : listed
 }
 
 function oneOf<T extends string>(value: unknown, key: string, choices: readonly T[]): Checked<T> {
@@ -137,6 +154,12 @@ const MESSAGE_RULES: Record<string, Rule> = {
 
 const TICKET_RULES: Record<string, Rule> = { fromBranch: regularExpression }
 
+const HOOKS_RULES: Record<string, Rule> = {
+  enabled: yesNo,
+  skip: runEvents,
+  paths: (value, key) => textList(value, key, true),
+}
+
 // Checks one section against its rules: a key that passes is kept, any other is reported and left out.
 function section(value: unknown, name: string, rules: Record<string, Rule>, problems: string[]): Record<string, unknown> {
   if (!isRecord(value)) {
@@ -181,6 +204,7 @@ export function parseConfig(source: string): ParsedConfig {
     if (key === '$schema') continue
     if (key === 'generate') layer.generate = section(item, key, GENERATE_RULES, problems)
     else if (key === 'message') layer.message = section(item, key, MESSAGE_RULES, problems)
+    else if (key === 'hooks') layer.hooks = section(item, key, HOOKS_RULES, problems)
     else if (LATER_SECTIONS.includes(key)) problems.push(`${key} is not supported in this version yet`)
     else problems.push(`${key} is not a setting`)
   }
@@ -199,6 +223,27 @@ export const DEFAULT_SETTINGS: Settings = {
   scopes: null,
   subjectMaxLength: SUBJECT_LIMIT,
   ticketPattern: null,
+  hooks: { enabled: true, enabledFrom: null, skip: [], paths: null, pathsFrom: null },
+}
+
+// The hooks settings: on unless a file turns them off; each key from the last file that sets it, with that file.
+function resolveHooks(layers: readonly ConfigLayer[]): HookSettings {
+  const hooks: HookSettings = { ...DEFAULT_SETTINGS.hooks }
+  for (const layer of layers) {
+    const set = layer.hooks
+    if (!set) continue
+    if (set.enabled !== undefined) {
+      hooks.enabled = set.enabled
+      hooks.enabledFrom = layer.source ?? null
+    }
+    if (set.skip) hooks.skip = set.skip
+    if (set.paths) {
+      hooks.paths = set.paths
+      hooks.pathsFrom = layer.source ?? null
+    }
+  }
+
+  return hooks
 }
 
 // The settings in force: the built-in defaults, then the `/config` options, then each file in order (the user's,
@@ -222,5 +267,6 @@ export function resolveSettings(options: ConfigOptions, layers: readonly ConfigL
     scopes: message.scopes ?? null,
     subjectMaxLength: message.subjectMaxLength ?? DEFAULT_SETTINGS.subjectMaxLength,
     ticketPattern: ticket.fromBranch ?? preset?.ticketPattern ?? null,
+    hooks: resolveHooks(layers),
   }
 }

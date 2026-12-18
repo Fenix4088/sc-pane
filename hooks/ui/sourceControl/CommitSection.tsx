@@ -15,6 +15,8 @@ export type CommitActions = {
   commit: OnPress
   toggleMenu: OnPress
   commitAll: OnPress
+  // Commit without hooks: the repository's hooks and the built-in commitlint check are skipped (FR-HOOK-5).
+  commitNoHooks: OnPress
   commitAndPush: OnPress
   amend: OnPress
   askUndo: OnPress
@@ -30,6 +32,8 @@ type Props = {
   subjectLimit: number
   isGenerating: boolean
   isMenuOpen: boolean
+  // A pre-commit or commit-msg hook would run, so the menu offers Commit without hooks (FR-HOOK-5).
+  canCommitWithoutHooks?: boolean
   actions: CommitActions
 }
 
@@ -136,7 +140,8 @@ function CommitButton(props: Props) {
   )
 }
 
-// One list, as the design orders it: commit everything, commit and push, amend, and undo (FR-COM-4, FR-COM-5).
+// One list, as the design orders it: commit everything, commit and push, commit without hooks when a hook would
+// run, amend, and undo (FR-COM-4, FR-COM-5, FR-HOOK-5).
 function CommitMenu(props: Props) {
   const { kit, repo, actions } = props
   const total = repo.staged.length + repo.unstaged.length
@@ -150,6 +155,9 @@ function CommitMenu(props: Props) {
       onPress: unlessClean(actions.commitAll),
     },
     { id: 'commit-push', label: 'Commit and push', isBlocked: total === 0, onPress: unlessClean(actions.commitAndPush) },
+    ...(props.canCommitWithoutHooks
+      ? [{ id: 'commit-no-hooks', label: 'Commit without hooks', isBlocked: total === 0, onPress: unlessClean(actions.commitNoHooks) }]
+      : []),
     {
       id: 'commit-amend',
       label: 'Amend last commit',

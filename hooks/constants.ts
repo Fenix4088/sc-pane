@@ -1,4 +1,4 @@
-import type { ConfigState, GraphState, PaneUi, Prompt } from '../types'
+import type { ConfigState, GitHooksState, GraphState, PaneUi, Prompt } from '../types'
 import type { StashMode } from './types'
 
 export const PANE = 'sc-pane'
@@ -8,6 +8,10 @@ export const GRAPH_PAGE = 50
 // No terminal prompts (they would hang the call) and no editor for merge commits.
 export const GIT_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_MERGE_AUTOEDIT: 'no' }
 export const NETWORK_TIMEOUT = 120_000
+// A hook may run as long as the engine lets a command run (FR-HOOK-3): a test suite in pre-push takes minutes.
+export const HOOK_TIMEOUT = 600_000
+// The lines of a hook's output the Git hooks tab keeps for its last run (FR-HOOK-7).
+export const HOOK_OUTPUT_LINES = 40
 export const REFRESH_INTERVAL = 5_000
 export const DIFF_BUDGET = 40_000
 export const UNTRACKED_FILE_BUDGET = 4_000
@@ -166,3 +170,20 @@ export const SCHEMA_URL = 'https://raw.githubusercontent.com/Fenix4088/sc-pane/m
 export const CONFIG_STARTER = `${JSON.stringify({ $schema: SCHEMA_URL, generate: {}, message: {} }, null, 2)}\n`
 
 export const CONFIG_START: ConfigState = { settings: null, problems: [], stamps: '', hasRepoFile: false }
+
+export const GIT_HOOKS_START: GitHooksState = {
+  root: null,
+  gitFolder: null,
+  manager: null,
+  hooks: [],
+  tools: [],
+  looked: [],
+  problems: [],
+  repoFolders: [],
+  trust: null,
+  runs: {},
+}
+
+// The prefix of the `$.store` key that keeps, per repository, the answer to running the folders its sc-pane.json
+// names (FR-HOOK-6).
+export const TRUST_KEY = 'hooks-trust:'

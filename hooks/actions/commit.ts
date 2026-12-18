@@ -4,6 +4,7 @@ import type { Draft, LastCommit, Repo } from '../../types'
 import { git, gitOrThrow } from '../git'
 import { lastLines } from '../helpers/text'
 import { readDraft, refresh, requireRepo, setDraft, setNotice } from '../store'
+import { planHooks, runCommitMsg, runPlanned } from './gitHooks'
 import { pushOnce } from './remote'
 
 const EMPTY_DRAFT: Draft = { subject: '', body: '' }
@@ -17,8 +18,8 @@ function messageOf(draft: Draft): string | null {
   return body ? `${subject}\n\n${body}\n` : `${subject}\n`
 }
 
-// The engine runs git with repo hooks off, so a husky commit-msg hook never fires
-// from this pane. Where the repo has commitlint installed, run it ourselves (FR-COM-6).
+// The engine runs git with repo hooks off. Where the repository has no commit-msg hook the pane runs, or hooks are
+// off, and commitlint is installed, the pane runs commitlint itself (FR-COM-6, FR-HOOK-3).
 async function commitlint($: EngineInterface, root: string, message: string): Promise<string | null> {
   const cli = `${root}/node_modules/@commitlint/cli/cli.js`
   if (!(await $.fs.exists(cli))) return null
@@ -42,22 +43,30 @@ async function commitlint($: EngineInterface, root: string, message: string): Pr
 // Commit staged and Commit all (FR-COM-4).
 export type CommitMode = 'auto' | 'staged' | 'all'
 
-export async function commit($: EngineInterface, mode: CommitMode = 'auto'): Promise<string> {
+// Order (FR-HOOK-3): checks; the hooks to run, read before anything changes (the repository file's folders may need
+// an answer first); the built-in commitlint check when no commit-msg hook runs; staging; pre-commit; commit-msg,
+// which may change the message; the commit. `noHooks` is Commit without hooks: neither hooks nor the built-in check.
+export async function commit($: EngineInterface, mode: CommitMode = 'auto', noHooks = false): Promise<string> {
   const draft = await readDraft($)
-  const message = messageOf(draft)
-  if (!message) throw new Error('Write a message or press Generate first.')
+  const typed = messageOf(draft)
+  if (!typed) throw new Error('Write a message or press Generate first.')
 
   const repo = await requireRepo($)
   if (repo.conflicts > 0) throw new Error('Resolve the merge conflicts first.')
   if (repo.staged.length === 0 && repo.unstaged.length === 0) throw new Error('Nothing to commit.')
   if (mode === 'staged' && repo.staged.length === 0) throw new Error('Nothing is staged: stage files with +, or use Commit all.')
 
-  const lint = await commitlint($, repo.root, message)
-  if (lint) throw new Error(lint)
+  const plan = await planHooks($, ['pre-commit', 'commit-msg'], noHooks)
+  if (!noHooks && plan['commit-msg'].length === 0) {
+    const lint = await commitlint($, repo.root, typed)
+    if (lint) throw new Error(lint)
+  }
 
   const cwd = repo.root
   const stagesAll = mode === 'all' ? repo.unstaged.length > 0 : mode === 'auto' && repo.staged.length === 0
   if (stagesAll) await gitOrThrow($, ['add', '-A'], { cwd })
+  await runPlanned($, repo, plan, 'pre-commit')
+  const message = await runCommitMsg($, repo, plan, typed)
   await gitOrThrow($, ['commit', '-F', '-'], { cwd, stdin: message })
 
   const sha = (await git($, ['rev-parse', '--short', 'HEAD'], { cwd })).stdout.trim()
@@ -67,11 +76,13 @@ export async function commit($: EngineInterface, mode: CommitMode = 'auto'): Pro
   return `Committed ${sha}: ${draft.subject.trim()}`
 }
 
-export async function commitWithNotice($: EngineInterface, mode: CommitMode = 'auto') {
-  await setNotice($, 'ok', await commit($, mode))
+export async function commitWithNotice($: EngineInterface, mode: CommitMode = 'auto', noHooks = false) {
+  await setNotice($, 'ok', await commit($, mode, noHooks))
 }
 
 export async function commitAndPush($: EngineInterface) {
+  // Any question about the repository file's hook folders comes before the commit, not between commit and push.
+  await planHooks($, ['pre-commit', 'commit-msg', 'pre-push'], false)
   const committed = await commit($)
   const pushed = await pushOnce($, await requireRepo($))
   await setNotice($, 'ok', `${committed}. ${pushed}`)
@@ -89,22 +100,29 @@ function unpushedLastCommit(repo: Repo, verb: string): LastCommit {
 }
 
 // With a message in the box it replaces the last commit's message; empty, it keeps it and only adds what is staged.
+// pre-commit and commit-msg run as git runs them on an amend; commit-msg gets the last message when the box is empty,
+// and whatever it leaves becomes the message (FR-HOOK-3).
 export async function amend($: EngineInterface) {
   const repo = await requireRepo($)
   const last = unpushedLastCommit(repo, 'amend')
   const draft = await readDraft($)
-  const message = messageOf(draft)
+  const typed = messageOf(draft)
 
-  if (message) {
-    const lint = await commitlint($, repo.root, message)
+  const plan = await planHooks($, ['pre-commit', 'commit-msg'], false)
+  const hasCommitMsg = plan['commit-msg'].length > 0
+  if (typed && !hasCommitMsg) {
+    const lint = await commitlint($, repo.root, typed)
     if (lint) throw new Error(lint)
   }
 
+  await runPlanned($, repo, plan, 'pre-commit')
+  const current = hasCommitMsg && !typed ? (await gitOrThrow($, ['log', '-1', '--format=%B'], { cwd: repo.root })).stdout : null
+  const message = hasCommitMsg ? await runCommitMsg($, repo, plan, typed ?? current ?? '') : typed
   const args = message ? ['commit', '--amend', '-F', '-'] : ['commit', '--amend', '--no-edit']
   await gitOrThrow($, args, { cwd: repo.root, stdin: message ?? undefined })
 
-  if (message) await setDraft($, () => EMPTY_DRAFT)
-  await setNotice($, 'ok', `Amended ${last.hash}${message ? `: ${draft.subject.trim()}` : ''}.`)
+  if (typed) await setDraft($, () => EMPTY_DRAFT)
+  await setNotice($, 'ok', `Amended ${last.hash}${typed ? `: ${draft.subject.trim()}` : ''}.`)
   await refresh($)
 }
 

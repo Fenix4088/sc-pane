@@ -6,6 +6,7 @@ import type { FileChange, MoreMenu as MoreGroup, PaneUi, Prompt, Repo, Stash } f
 import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
+import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { refreshWithSettings } from '../../actions/panes'
 import { createConfig } from '../../actions/config'
@@ -13,7 +14,9 @@ import { generate } from '../../actions/message'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
 import { GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
-import { draftOf, plural, splitPath } from '../../helpers/text'
+import { DEFAULT_SETTINGS } from '../../helpers/config'
+import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
+import { draftOf, errorText, plural, splitPath } from '../../helpers/text'
 import { plainOnTerminal, shortcut } from '../../helpers/view'
 import {
   clearNotice,
@@ -33,14 +36,36 @@ import { CommitSection, type CommitActions } from './CommitSection'
 import { MoreMenu, type MoreActions } from './MoreMenu'
 import { Stashes, type StashActions } from './Stashes'
 
+// The actions that run hooks, by the name the trust question keeps to run the action again once answered
+// (FR-HOOK-6).
+type HookAction = 'commit' | 'commit-all' | 'commit-no-hooks' | 'commit-push' | 'amend' | 'push' | 'push-no-hooks' | 'sync'
+
+const HOOK_LABEL: Record<HookAction, string> = {
+  commit: 'Committing…',
+  'commit-all': 'Committing…',
+  'commit-no-hooks': 'Committing without hooks…',
+  'commit-push': 'Committing and pushing…',
+  amend: 'Amending…',
+  push: 'Pushing…',
+  'push-no-hooks': 'Pushing without hooks…',
+  sync: 'Syncing…',
+}
+
+const HOOK_ACTIONS: readonly string[] = Object.keys(HOOK_LABEL)
+
 // What a pending question is about: the pane keeps one at a time and draws it in one card above the list.
 type Asked =
   | { kind: 'all'; count: number; untracked: number }
   | { kind: 'file'; file: FileChange }
   | { kind: 'stash'; stash: Stash }
   | { kind: 'undo'; hash: string; subject: string }
+  | { kind: 'trust'; action: HookAction; folders: string[] }
 
-function askedOf(repo: Repo, confirm: string | null): Asked | null {
+function askedOf(repo: Repo, confirm: string | null, repoFolders: string[]): Asked | null {
+  if (confirm?.startsWith('hooks-trust:') && repoFolders.length > 0) {
+    const action = confirm.slice('hooks-trust:'.length)
+    return HOOK_ACTIONS.includes(action) ? { kind: 'trust', action: action as HookAction, folders: repoFolders } : null
+  }
   if (confirm === 'all' && repo.unstaged.length > 0) {
     return { kind: 'all', count: repo.unstaged.length, untracked: repo.unstaged.filter(file => file.code === 'U').length }
   }
@@ -57,8 +82,11 @@ function askedOf(repo: Repo, confirm: string | null): Asked | null {
   return null
 }
 
-// The card's words and its buttons' keys and label (BR-1, FR-CHG-4, FR-STA-3, FR-COM-5).
-function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey: string; label: string } {
+// The card's words and its buttons' keys and labels (BR-1, FR-CHG-4, FR-STA-3, FR-COM-5, FR-HOOK-6).
+function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey: string; label: string; cancelLabel?: string } {
+  if (asked.kind === 'trust') {
+    return { text: trustQuestion(asked.folders), confirmKey: 'hooks-allow', cancelKey: 'hooks-deny', label: 'Run them', cancelLabel: "Don't run" }
+  }
   if (asked.kind === 'all') {
     const text =
       `Discard all ${plural(asked.count, 'change')}?` +
@@ -95,7 +123,7 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
 
 export async function drawSourceControl($: EngineInterface, kit: Kit, options: ConfigOptions) {
   const { Box, Text, Button } = kit
-  const { stored, repo, draft, busy, notice, ui, config } = await readPaneView($)
+  const { stored, repo, draft, busy, notice, ui, config, gitHooks } = await readPaneView($)
 
   // Handler factories: each returns a press handler, so nothing runs while drawing.
   const act = (label: string, action: () => Promise<void>) => () => {
@@ -113,6 +141,13 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   const ask = (confirm: string) => show({ confirm, menu: null, more: null })
   const cancel = show({ confirm: null })
 
+  // The tab moves at once and the hooks are read behind it, keeping the status line (a hook's failure and Details).
+  const showHooks = () => {
+    void (async () => {
+      await setUi($, { tab: 'hooks' })
+      await refreshGitHooks($)
+    })().catch(error => setNotice($, 'error', errorText(error)))
+  }
   const tabs: TabActions = {
     showChanges: show({ tab: 'changes' }),
     // The tab moves at once; the history is read behind it.
@@ -122,9 +157,12 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
         await run($, 'Reading history…', () => refreshGraph($))
       })()
     },
+    showHooks,
   }
   const isGenerating = busy === GENERATING
-  const toast = <Toast kit={kit} busy={isGenerating ? null : busy} notice={notice} onDismiss={() => void clearNotice($)} />
+  const toast = (
+    <Toast kit={kit} busy={isGenerating ? null : busy} notice={notice} onDismiss={() => void clearNotice($)} onDetails={showHooks} />
+  )
   const refreshButton = (
     <Button
       key="refresh"
@@ -150,6 +188,39 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   const hasChanges = repo.staged.length + repo.unstaged.length > 0
   const isOutOfSync = repo.upstream !== null && (repo.ahead > 0 || repo.behind > 0)
   const isTree = ui.view === 'tree'
+  const hooks = hooksWouldRun(gitHooks.hooks, gitHooks.trust, (config.settings ?? DEFAULT_SETTINGS).hooks)
+
+  // The actions that run hooks: when the repository's sc-pane.json names hook folders not answered for yet, the
+  // action stops before it changes anything and the question card asks; once answered it runs again (FR-HOOK-6).
+  const hookRuns: Record<HookAction, () => Promise<void>> = {
+    commit: () => commitWithNotice($),
+    'commit-all': () => commitWithNotice($, 'all'),
+    'commit-no-hooks': () => commitWithNotice($, 'auto', true),
+    'commit-push': () => commitAndPush($),
+    amend: () => amend($),
+    push: () => push($),
+    'push-no-hooks': () => push($, true),
+    sync: () => sync($),
+  }
+  const runHooked = (action: HookAction, label = HOOK_LABEL[action]) =>
+    run($, label, async () => {
+      try {
+        await hookRuns[action]()
+      } catch (error) {
+        if (!isTrustNeeded(error)) throw error
+        await setUi($, { confirm: `hooks-trust:${action}`, menu: null, more: null })
+      }
+    })
+  const hookAct = (action: HookAction, label?: string) => () => {
+    void runHooked(action, label)
+  }
+  const answerTrust = (isAllowed: boolean, action: HookAction): OnPress => () => {
+    void (async () => {
+      await setUi($, { confirm: null })
+      await answerHookTrust($, isAllowed)
+      await runHooked(action)
+    })().catch(error => setNotice($, 'error', errorText(error)))
+  }
 
   const branch: BranchActions = {
     pick: value => {
@@ -164,11 +235,12 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     },
     search: value => void setUi($, { branchFilter: value }),
     closeSearch: show({ branchFilter: null }),
-    publish: act('Publishing…', () => push($)),
+    publish: hookAct('push', 'Publishing…'),
     fetch: act('Fetching…', () => fetchAll($)),
-    sync: act('Syncing…', () => sync($)),
+    sync: hookAct('sync'),
     pull: act('Pulling…', () => pull($)),
-    push: act('Pushing…', () => push($)),
+    push: hookAct('push'),
+    pushNoHooks: hookAct('push-no-hooks'),
     toggleRemoteMenu: show({ menu: ui.menu === 'remote' ? null : 'remote', more: null, prompt: null }),
   }
 
@@ -177,15 +249,16 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     submitMessage: value => {
       void (async () => {
         await setDraft($, () => draftOf(value))
-        await run($, 'Committing…', () => commitWithNotice($))
+        await runHooked('commit')
       })()
     },
     generate: act(GENERATING, () => generate($, options)),
-    commit: act('Committing…', () => commitWithNotice($)),
+    commit: hookAct('commit'),
     toggleMenu: show({ menu: ui.menu === 'commit' ? null : 'commit', more: null, prompt: null }),
-    commitAll: act('Committing…', () => commitWithNotice($, 'all')),
-    commitAndPush: act('Committing and pushing…', () => commitAndPush($)),
-    amend: act('Amending…', () => amend($)),
+    commitAll: hookAct('commit-all'),
+    commitNoHooks: hookAct('commit-no-hooks'),
+    commitAndPush: hookAct('commit-push'),
+    amend: hookAct('amend'),
     askUndo: ask('undo'),
     tell,
   }
@@ -225,7 +298,8 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     openPrompt: prompt => show({ prompt, more: null, confirm: null }),
     tell,
     pull: act('Pulling…', () => pull($)),
-    push: act('Pushing…', () => push($)),
+    push: hookAct('push'),
+    pushNoHooks: hookAct('push-no-hooks'),
     fetch: act('Fetching…', () => fetchAll($)),
     pullRebase: act('Pulling with rebase…', () => pullRebase($)),
     fetchPrune: act('Fetching…', () => fetchPrune($)),
@@ -246,9 +320,10 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
       : act('Creating the config file…', () => createConfig($, options)),
   }
 
-  const asked = askedOf(repo, ui.confirm)
+  const asked = askedOf(repo, ui.confirm, gitHooks.repoFolders)
   const confirmAsked = (): OnPress => {
     if (!asked) return cancel
+    if (asked.kind === 'trust') return answerTrust(true, asked.action)
     if (asked.kind === 'all') return act('Discarding…', () => discardAll($))
     if (asked.kind === 'file') return act('Discarding…', () => discardFile($, asked.file))
     if (asked.kind === 'stash') return act('Dropping the stash…', () => dropStash($, asked.stash.ref))
@@ -268,6 +343,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
       prompt={ui.prompt}
       view={ui.view}
       hasConfigFile={config.hasRepoFile}
+      canPushWithoutHooks={hooks.push}
       isFloating={isMenuFloating}
       actions={more}
     />
@@ -294,6 +370,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           repo={repo}
           filter={typeof ui.branchFilter === 'string' ? ui.branchFilter : null}
           isRemoteMenuOpen={ui.menu === 'remote' && isOutOfSync}
+          canPushWithoutHooks={hooks.push}
           actions={branch}
         />
         <CommitSection
@@ -303,6 +380,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           subjectLimit={config.settings?.subjectMaxLength ?? SUBJECT_LIMIT}
           isGenerating={isGenerating}
           isMenuOpen={ui.menu === 'commit'}
+          canCommitWithoutHooks={hooks.commit}
           actions={commit}
         />
         {toast}
@@ -313,8 +391,9 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
             confirmKey={question.confirmKey}
             cancelKey={question.cancelKey}
             confirmLabel={question.label}
+            cancelLabel={question.cancelLabel}
             onConfirm={confirmAsked()}
-            onCancel={cancel}
+            onCancel={asked?.kind === 'trust' ? answerTrust(false, asked.action) : cancel}
           />
         )}
         {hasChanges ? (

@@ -17,10 +17,20 @@ export type BranchActions = {
   sync: OnPress
   pull: OnPress
   push: OnPress
+  // Push without hooks: pre-push is skipped this once (FR-HOOK-5).
+  pushNoHooks: OnPress
   toggleRemoteMenu: OnPress
 }
 
-type Props = { kit: Kit; repo: Repo; filter: string | null; isRemoteMenuOpen: boolean; actions: BranchActions }
+type Props = {
+  kit: Kit
+  repo: Repo
+  filter: string | null
+  isRemoteMenuOpen: boolean
+  // A pre-push hook would run, so the card beside Sync offers Push without hooks (FR-HOOK-5).
+  canPushWithoutHooks?: boolean
+  actions: BranchActions
+}
 
 export function BranchSection(props: Props) {
   const { Box } = props.kit
@@ -155,7 +165,7 @@ function RemoteButtons(props: Props) {
   )
 }
 
-// Opened by ⋯ beside Sync: the two halves of Sync on their own.
+// Opened by ⋯ beside Sync: the two halves of Sync on their own, and Push without hooks when a pre-push would run.
 function RemoteMenu(props: Props) {
   const { kit, actions } = props
 
@@ -166,6 +176,7 @@ function RemoteMenu(props: Props) {
         [
           { id: 'remote-pull', label: 'Pull only', onPress: actions.pull },
           { id: 'remote-push', label: 'Push only', onPress: actions.push },
+          ...(props.canPushWithoutHooks ? [{ id: 'remote-push-no-hooks', label: 'Push without hooks', onPress: actions.pushNoHooks }] : []),
         ],
       ]}
       isWide

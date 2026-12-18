@@ -4,8 +4,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { ConfigState, Draft, GraphState, Notice, PaneUi, Prompt, Repo } from '../types'
-import { CONFIG_START, GRAPH_START, PANE_UI_START } from './constants'
+import type { ConfigState, Draft, GitHooksState, GraphState, HookRun, Notice, PaneUi, Prompt, Repo } from '../types'
+import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, PANE_UI_START, TRUST_KEY } from './constants'
+import { DEFAULT_SETTINGS } from './helpers/config'
 import { errorText } from './helpers/text'
 import { isCurrentRepo, readRepo } from './repo'
 
@@ -16,6 +17,7 @@ const noticeState = atom({ plugin: 'sc-pane', key: 'notice' } as const, null)
 const uiState = atom({ plugin: 'sc-pane', key: 'ui' } as const, PANE_UI_START)
 const graphState = atom({ plugin: 'sc-pane', key: 'graph' } as const, GRAPH_START)
 const configState = atom({ plugin: 'sc-pane', key: 'config' } as const, CONFIG_START)
+const gitHooksState = atom({ plugin: 'sc-pane', key: 'gitHooks' } as const, GIT_HOOKS_START)
 
 // `stored` is whatever was saved, `repo` the same only when it has the current shape.
 export type PaneView = {
@@ -26,9 +28,10 @@ export type PaneView = {
   notice: Notice | null
   ui: PaneUi
   config: ConfigState
+  gitHooks: GitHooksState
 }
 
-export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'config'> & { graph: GraphState }
+export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'config' | 'gitHooks'> & { graph: GraphState }
 
 // Everything the Source Control pane draws from, in one read.
 export async function readPaneView($: EngineInterface): Promise<PaneView> {
@@ -39,6 +42,7 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
   // A value saved by an earlier version of the pane may lack the newer fields.
   const saved: Partial<PaneUi> = await read($, uiState)
   const config = await readConfigState($)
+  const gitHooks = await readGitHooksState($)
 
   return {
     stored,
@@ -48,14 +52,20 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
     notice,
     ui: { ...PANE_UI_START, ...saved },
     config,
+    gitHooks,
   }
 }
 
 // The last resolve of the sc-pane.json files (FR-CFG-*); read while drawing, it subscribes the pane to it.
 export async function readConfigState($: EngineInterface): Promise<ConfigState> {
   const saved: Partial<ConfigState> | null = await read($, configState)
+  const config = { ...CONFIG_START, ...saved }
+  // Settings saved by an earlier version may lack the newer keys (`hooks`).
+  const settings = config.settings
+    ? { ...DEFAULT_SETTINGS, ...config.settings, hooks: { ...DEFAULT_SETTINGS.hooks, ...config.settings.hooks } }
+    : null
 
-  return { ...CONFIG_START, ...saved }
+  return { ...config, settings }
 }
 
 export async function setConfigState($: EngineInterface, next: ConfigState) {
@@ -97,12 +107,21 @@ export async function requireRepo($: EngineInterface): Promise<Repo> {
   return repo
 }
 
+export async function busyLabel($: EngineInterface): Promise<string | null> {
+  return read($, busyState)
+}
+
 export async function isBusy($: EngineInterface): Promise<boolean> {
   return (await read($, busyState)) !== null
 }
 
-export async function setNotice($: EngineInterface, kind: Notice['kind'], text: string) {
-  await update($, noticeState, () => ({ kind, text }))
+export async function setNotice($: EngineInterface, kind: Notice['kind'], text: string, link?: Notice['link']) {
+  await update($, noticeState, () => (link ? { kind, text, link } : { kind, text }))
+}
+
+// The running action's label, changed mid-action (a hook running inside a commit, FR-HOOK-3).
+export async function setBusy($: EngineInterface, label: string) {
+  if ((await read($, busyState)) !== null) await update($, busyState, () => label)
 }
 
 export async function clearNotice($: EngineInterface) {
@@ -143,7 +162,9 @@ export async function run($: EngineInterface, label: string, action: () => Promi
   try {
     await action()
   } catch (error) {
-    await setNotice($, 'error', errorText(error))
+    // A failed hook carries `link: 'hooks'`, so the status line offers Details (FR-HOOK-7).
+    const link = error instanceof Error && 'link' in error && error.link === 'hooks' ? 'hooks' : undefined
+    await setNotice($, 'error', errorText(error), link)
   } finally {
     await update($, busyState, () => null)
   }
@@ -157,4 +178,46 @@ export async function readGraphState($: EngineInterface): Promise<GraphState> {
 
 export async function setGraph($: EngineInterface, change: Partial<GraphState>) {
   await update($, graphState, graph => ({ ...GRAPH_START, ...graph, ...change }))
+}
+
+// The last read of the repository's hooks and each event's last run (FR-HOOK-2, FR-HOOK-7); read while drawing,
+// it subscribes the pane to it.
+export async function readGitHooksState($: EngineInterface): Promise<GitHooksState> {
+  const saved: Partial<GitHooksState> | null = await read($, gitHooksState)
+
+  return { ...GIT_HOOKS_START, ...saved }
+}
+
+// Writes the hooks read only when they changed, so the 5 s timer does not redraw the pane for nothing.
+export async function setGitHooksState($: EngineInterface, next: GitHooksState) {
+  if (JSON.stringify(await readGitHooksState($)) !== JSON.stringify(next)) await update($, gitHooksState, () => next)
+}
+
+export async function recordHookRun($: EngineInterface, event: string, run: HookRun) {
+  await update($, gitHooksState, state => ({ ...GIT_HOOKS_START, ...state, runs: { ...state.runs, [event]: run } }))
+}
+
+export async function setHookTrustState($: EngineInterface, trust: GitHooksState['trust']) {
+  await update($, gitHooksState, state => ({ ...GIT_HOOKS_START, ...state, trust }))
+}
+
+// The answer to running the folders a repository's sc-pane.json names, kept across sessions (FR-HOOK-6): `allowed`
+// or `denied` while the list is the one answered for, null when there is no answer or the list changed. A store
+// that cannot be read counts as no answer.
+type TrustAnswer = { folders: string[]; isAllowed: boolean }
+
+export async function readHookTrust($: EngineInterface, root: string, folders: readonly string[]): Promise<GitHooksState['trust']> {
+  try {
+    const saved = (await $.store.get(`${TRUST_KEY}${root}`)) as TrustAnswer | undefined
+    if (!saved || JSON.stringify(saved.folders) !== JSON.stringify(folders)) return null
+
+    return saved.isAllowed ? 'allowed' : 'denied'
+  } catch {
+    return null
+  }
+}
+
+export async function writeHookTrust($: EngineInterface, root: string, folders: readonly string[], isAllowed: boolean | null) {
+  const answer: TrustAnswer | null = isAllowed === null ? null : { folders: [...folders], isAllowed }
+  await $.store.set(`${TRUST_KEY}${root}`, answer)
 }

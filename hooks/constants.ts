@@ -15,6 +15,9 @@ export const HOOK_OUTPUT_LINES = 40
 export const REFRESH_INTERVAL = 5_000
 export const DIFF_BUDGET = 40_000
 export const UNTRACKED_FILE_BUDGET = 4_000
+// The characters of one file's diff the diff view draws (FR-DIFF-2): the engine draws 100,000 in all per drawing,
+// and a hunk cut anywhere but at a line no longer parses, so the hunks are cut to this at a line and renumbered.
+export const DIFF_VIEW_BUDGET = 60_000
 export const LIST_LIMIT = 50
 export const BRANCH_LIMIT = 200
 export const COMMIT_LIMIT = 20

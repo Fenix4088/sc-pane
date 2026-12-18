@@ -5,6 +5,7 @@ import { loadSettingsAndReport } from '../config'
 import { PANE, TITLE } from '../constants'
 import { isBusy, readTab, refresh, requireRepo, setUi } from '../store'
 import type { ConfigOptions } from '../types'
+import { refreshDiff } from './diff'
 import { refreshGitHooks } from './gitHooks'
 import { refreshGraph } from './graph'
 
@@ -46,11 +47,13 @@ export function commandFailed() {
   return { text: 'Could not open the pane. Run the command again, or press ↻ in the pane if it opened.' }
 }
 
-// ↻ on Source Control and on Git hooks: the repository, the sc-pane.json files and the hooks read again.
+// ↻ on Source Control and on Git hooks: the repository, the sc-pane.json files, the hooks and the open diff read
+// again.
 export async function refreshWithSettings($: EngineInterface, options: ConfigOptions) {
   const repo = await requireRepo($)
   await loadSettingsAndReport($, repo.root, options)
   await refreshGitHooks($)
+  await refreshDiff($)
 }
 
 // Picks up edits made outside the session (an editor, a terminal) while the pane is open, sc-pane.json included.
@@ -61,6 +64,7 @@ export async function refreshOpenPanes($: EngineInterface, options: ConfigOption
   const repo = await refresh($)
   if (repo) await loadSettingsAndReport($, repo.root, options)
   const tab = await readTab($)
+  if (tab === 'changes') await refreshDiff($)
   if (tab === 'graph') await refreshGraph($)
   if (tab === 'hooks') await refreshGitHooks($)
 }
@@ -73,4 +77,6 @@ export async function refreshAfterTurn($: EngineInterface, options: ConfigOption
   if (isGraphShown) await refreshGraph($).catch(() => undefined)
   // Claude may have added or changed hooks; the Source Control menus read whether any would run.
   if (repo) await refreshGitHooks($).catch(() => undefined)
+  // Claude may have edited, staged or committed the file the diff view shows.
+  if (repo) await refreshDiff($).catch(() => undefined)
 }

@@ -2,6 +2,7 @@
 import type {
   BoxProps,
   ButtonProps,
+  CodeProps,
   ElementConstructor,
   InputProps,
   SelectProps,
@@ -54,7 +55,8 @@ export type LaneCell = { glyph: string; glyphLane: number; joint: string; jointL
 
 // The elements a component draws with, taken from `$.ui.resolve(e)`. Mobile has no Input or Select,
 // the terminal no Svg, so those are optional and every component has a text fallback. `isDesktop` turns on
-// what only the desktop draws: hover reveals and translucent grounds.
+// what only the desktop draws: hover reveals and translucent grounds. Every surface draws `Code`, the diff view's
+// hunks (FR-DIFF-2).
 export type Kit = {
   isDesktop: boolean
   Box: ElementConstructor<BoxProps>
@@ -63,6 +65,7 @@ export type Kit = {
   Input?: ElementConstructor<InputProps>
   Select?: ElementConstructor<SelectProps>
   Svg?: ElementConstructor<SvgProps>
+  Code: ElementConstructor<CodeProps>
 }
 
 export type OnPress = (press: UiPressArgument) => void

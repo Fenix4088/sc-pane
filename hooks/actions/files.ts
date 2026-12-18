@@ -4,8 +4,10 @@ import type { FileChange } from '../../types'
 import { failure, git } from '../git'
 import { plural } from '../helpers/text'
 import { refresh, requireRepo, setNotice, storedRepo } from '../store'
+import { refreshDiff } from './diff'
 
-// Runs one git command in the repository root, then reads the repository again.
+// Runs one git command in the repository root, then reads the repository again, and the open diff with it: a file
+// staged, unstaged or discarded from the diff view moves to its other side or closes the view (FR-DIFF-4).
 export async function gitAction($: EngineInterface, args: string[]) {
   const repo = await storedRepo($)
   if (!repo) return
@@ -14,6 +16,7 @@ export async function gitAction($: EngineInterface, args: string[]) {
   if (result.exitCode !== 0) throw new Error(failure(result))
 
   await refresh($)
+  await refreshDiff($)
 }
 
 export async function stageFile($: EngineInterface, file: FileChange) {

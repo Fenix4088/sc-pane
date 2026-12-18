@@ -69,6 +69,20 @@ export type PaneUi = {
   prompt: Prompt | null
 }
 
+// The file the Source Control tab shows as a diff in place of its lists (FR-DIFF-*): its path, which side
+// (`staged`: the index against HEAD; `changes`: the working tree against the index, or a whole untracked file),
+// and what was read. `text` holds unified-diff hunks for the Code element, null while reading; `note` says why
+// there are none to draw (a binary file, a mode change, conflicts); `isCut` marks hunks cut to fit the pane, with
+// `lines` the diff lines kept.
+export type FileDiff = {
+  path: string
+  side: 'staged' | 'changes'
+  text: string | null
+  note: string | null
+  isCut: boolean
+  lines: number
+}
+
 export type GraphCommit = {
   hash: string
   parents: string[]
@@ -181,6 +195,7 @@ declare module 'claude-code' {
       busy: string | null
       notice: Notice | null
       ui: PaneUi
+      diff: FileDiff | null
       graph: GraphState
       config: ConfigState
       gitHooks: GitHooksState

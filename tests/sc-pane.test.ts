@@ -3,6 +3,7 @@ import type { On, ProcessRunResult } from 'claude-code'
 
 import { refPills } from '../hooks/helpers/branches'
 import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
+import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/diff'
 import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, prePushLine } from '../hooks/helpers/gitHooks'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
 import { parseGraph } from '../hooks/helpers/parse'
@@ -78,6 +79,17 @@ function fail(stderr: string): { value: ProcessRunResult } {
 
 type Call = { argv: readonly string[]; stdin?: string }
 
+// What git prints for one file in the diff view: a one-line change for src/Button.tsx, two lines for any other.
+function fileDiff(path: string): string {
+  const body = path === 'src/Button.tsx' ? ['@@ -1 +1 @@', '-old', '+new'] : ['@@ -1,2 +1,2 @@', ' # Title', '-old line', '+new line']
+
+  return [`diff --git a/${path} b/${path}`, 'index 1111111..2222222 100644', `--- a/${path}`, `+++ b/${path}`, ...body, ''].join('\n')
+}
+
+const UNTRACKED_DIFF =
+  'diff --git a/notes/new file.md b/notes/new file.md\nnew file mode 100644\nindex 0000000..3333333\n' +
+  '--- /dev/null\n+++ b/notes/new file.md\n@@ -0,0 +1,2 @@\n+# Notes\n+hello\r\n'
+
 // `hooksPath` answers core.hooksPath; `failing` makes the hook of an event fail with that output; `notExecutable`
 // says no hook file is executable; `onHook` runs when a hook runs, so a commit-msg hook can change the message.
 type Fake = {
@@ -126,6 +138,11 @@ function fakeGit(calls: Call[], statusText: () => string, fake: Fake = {}) {
       return ok(rest.includes('--cached') ? '3\t1\tsrc/Button.tsx\0' : '12\t4\tREADME.md\0')
     }
     if (command === 'diff' && rest.includes('--stat')) return ok(' src/Button.tsx | 4 ++--\n')
+    // The diff view's reads (FR-DIFF-2): an untracked file against nothing exits 1, as git does when they differ.
+    if (command === 'diff' && rest.includes('--no-index')) {
+      return { value: { exitCode: 1, stdout: UNTRACKED_DIFF, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (command === 'diff' && rest.includes('--no-color')) return ok(fileDiff(rest.at(-1) ?? ''))
     if (command === 'diff') return ok('diff --git a/src/Button.tsx b/src/Button.tsx\n-old\n+new\n')
     if (command === 'log' && rest.includes('HEAD..@{u}')) return ok(LOG_IN)
     if (command === 'log' && rest.includes('@{u}..HEAD')) return ok(LOG_OUT)
@@ -1737,6 +1754,155 @@ test("FR-HOOK-4 on Windows hooks start through the program on their #! line, sh 
     await ui.press({ key: 'hooks-refresh' })
     expect(await ui.find({ text: /^No #! line: git can't start it$/ })).toBeDefined()
     await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('FR-DIFF-2 NFR-2 diffBody keeps the hunks alone, cuts them at a line and renumbers them, and says why there are none', () => {
+  const raw = [
+    'diff --git a/a.ts b/a.ts',
+    'index 1111111..2222222 100644',
+    '--- a/a.ts',
+    '+++ b/a.ts',
+    '@@ -1,3 +1,3 @@ function a()',
+    ' one',
+    '-two\r',
+    '+t\u0007wo\r',
+    ' three',
+    '@@ -10,2 +10,3 @@',
+    ' ten',
+    '+eleven',
+    ' twelve',
+    '',
+  ].join('\n')
+  const first = ['@@ -1,3 +1,3 @@ function a()', ' one', '-two', '+t wo', ' three']
+
+  // The header goes, \r and other control characters with it; the hunks stay as git wrote them.
+  expect(diffBody(raw)).toEqual({
+    text: [...first, '@@ -10,2 +10,3 @@', ' ten', '+eleven', ' twelve'].join('\n'),
+    note: null,
+    isCut: false,
+    lines: 7,
+  })
+  // Over the budget: cut at a line, the cut hunk counted again so it still parses.
+  expect(diffBody(raw, 75)).toEqual({ text: [...first, '@@ -10,1 +10,1 @@', ' ten'].join('\n'), note: null, isCut: true, lines: 5 })
+  // A first line longer than the budget is cut itself rather than lost.
+  const long = diffBody(`@@ -1 +1 @@\n+${'x'.repeat(100)}\n`, 50)
+  expect(long.text).toBe(`@@ -1,0 +1,1 @@\n+${'x'.repeat(36)}`)
+  expect(long.isCut).toBe(true)
+  // Output the engine cut short: the last hunk is counted from what arrived.
+  expect(diffBody('@@ -1,5 +1,5 @@\n a\n-b', 60_000, true)).toEqual({ text: '@@ -1,2 +1,1 @@\n a\n-b', note: null, isCut: true, lines: 2 })
+
+  // No hunks: the view says why.
+  expect(diffBody('diff --git a/logo.png b/logo.png\nindex 1..2 100644\nBinary files a/logo.png and b/logo.png differ\n')).toEqual({
+    text: '',
+    note: 'Binary file: there are no lines to compare.',
+    isCut: false,
+    lines: 0,
+  })
+  expect(diffBody('diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n').note).toBe('Only its mode changed, from 100644 to 100755.')
+  expect(diffBody('').note).toBe('No line changes to show.')
+
+  // Staged against HEAD, not staged against the index, untracked against nothing; never colours or a diff tool.
+  expect(diffArgs({ path: 'a b.ts', code: 'M' }, 'staged')).toEqual(['diff', '--cached', '--no-color', '--no-ext-diff', '--', 'a b.ts'])
+  expect(diffArgs({ path: 'a b.ts', code: 'M' }, 'changes')).toEqual(['diff', '--no-color', '--no-ext-diff', '--', 'a b.ts'])
+  expect(diffArgs({ path: 'new.md', code: 'U' }, 'changes')).toEqual(['diff', '--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', 'new.md'])
+})
+
+test('FR-DIFF-3 Previous and Next follow the lists, and the view follows a file to its other side', () => {
+  const files = [{ path: 'z.md', code: 'M' }, { path: 'src/b.ts', code: 'M' }, { path: 'src/a/c.ts', code: 'U' }]
+  const staged = [{ path: 'README.md', code: 'A' }]
+
+  expect(diffOrder(staged, files, false).map(one => `${one.side}:${one.path}`)).toEqual([
+    'staged:README.md',
+    'changes:z.md',
+    'changes:src/b.ts',
+    'changes:src/a/c.ts',
+  ])
+  // The tree view lists folders first, nested, and root files last.
+  expect(diffOrder(staged, files, true).map(one => one.path)).toEqual(['README.md', 'src/a/c.ts', 'src/b.ts', 'z.md'])
+
+  expect(diffSideNow(staged, files, { side: 'staged', path: 'README.md' })).toBe('staged')
+  expect(diffSideNow(staged, files, { side: 'changes', path: 'README.md' })).toBe('staged')
+  expect(diffSideNow(staged, files, { side: 'staged', path: 'z.md' })).toBe('changes')
+  expect(diffSideNow(staged, files, { side: 'changes', path: 'gone.ts' })).toBe(null)
+})
+
+test('FR-DIFF-1 FR-DIFF-4 a file opens its diff in place of the lists, steps through the files and follows a stage', async ($, on) => {
+  configFiles(on)
+  const calls: Call[] = []
+  let entries = CHANGED
+  on('process.run', fakeGit(calls, () => status('+2 -3', entries)))
+  // The last diff the view read: its calls carry --no-color, the refresh's --numstat reads do not.
+  const viewed = () => ran(calls, 'diff').filter(args => args.includes('--no-color')).at(-1)
+  const STAGED_DIFF = ['--cached', '--no-color', '--no-ext-diff', '--']
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    entries = CHANGED
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+
+    // A row's letter, name and folder are one card: pressing it shows the file's staged diff instead of the lists.
+    expect((await ui.find({ key: 'diff:staged:src/Button.tsx' }))?.type).toBe('Button')
+    expect((await ui.find({ key: 'diff:changes:notes/new file.md' }))?.text).toMatch(/^U.*new file\.md.*notes/)
+    await ui.press({ key: 'diff:staged:src/Button.tsx' })
+    expect(viewed()).toEqual([...STAGED_DIFF, 'src/Button.tsx'])
+    expect(await ui.find({ key: 'commit' })).toBeUndefined()
+    expect(await ui.find({ key: 'refresh' })).toBeDefined()
+    expect((await ui.find({ key: 'diff-file' }))?.text).toMatch(/^M.*Button\.tsx.*src.*\+3.*−1$/)
+    expect(await ui.find({ text: 'Staged: the index against the last commit' })).toBeDefined()
+    expect(await ui.find({ text: '1 of 3' })).toBeDefined()
+    const code = await ui.find({ type: 'Code' })
+    expect(code?.props.format).toBe('diff')
+    expect(code?.props.source).toBe('@@ -1,1 +1,1 @@\n-old\n+new')
+    expect((await ui.find({ key: 'diff-unstage' }))?.text).toBe('− Unstage')
+    expect((await ui.find({ key: 'diff-back' }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+    // Previous is dimmed at the first file and says why.
+    expect((await ui.find({ key: 'diff-prev' }))?.props.dimColor).toBe(true)
+    await ui.press({ key: 'diff-prev' })
+    expect(await ui.find({ text: 'This is the first changed file.' })).toBeDefined()
+
+    // Next: README.md against the index, then the untracked file against nothing, its \r gone.
+    await ui.press({ key: 'diff-next' })
+    expect(viewed()).toEqual(['--no-color', '--no-ext-diff', '--', 'README.md'])
+    expect(await ui.find({ text: 'Not staged: the working tree against the index' })).toBeDefined()
+    expect(await ui.find({ text: '2 of 3' })).toBeDefined()
+    await ui.press({ key: 'diff-next' })
+    expect(viewed()).toEqual(['--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', 'notes/new file.md'])
+    expect((await ui.find({ type: 'Code' }))?.props.source).toBe('@@ -0,0 +1,2 @@\n+# Notes\n+hello')
+    expect((await ui.find({ key: 'diff-discard' }))?.text).toBe('↺ Delete')
+    expect((await ui.find({ key: 'diff-next' }))?.props.dimColor).toBe(true)
+
+    // Staged from its diff, README.md moves to the staged side, and the view follows it there.
+    await ui.press({ key: 'diff-prev' })
+    entries = [CHANGED[0] ?? '', '1 M. N... 100644 100644 100644 aaa bbb README.md', CHANGED[2] ?? '']
+    await ui.press({ key: 'diff-stage' })
+    expect(ran(calls, 'add').at(-1)).toEqual(['--', 'README.md'])
+    expect(viewed()).toEqual([...STAGED_DIFF, 'README.md'])
+    expect(await ui.find({ text: 'Staged: the index against the last commit' })).toBeDefined()
+    expect(await ui.find({ text: '2 of 3' })).toBeDefined()
+
+    // Deleting the untracked file asks first; once the file has no changes left, the lists show again.
+    await ui.press({ key: 'diff-next' })
+    await ui.press({ key: 'diff-discard' })
+    expect(ran(calls, 'clean')).toEqual([])
+    expect(await ui.find({ text: 'Delete new file.md? It is not tracked, so this cannot be undone.' })).toBeDefined()
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    entries = entries.slice(0, 2)
+    await ui.press({ key: 'confirm:notes/new file.md' })
+    expect(ran(calls, 'clean')).toEqual([['-f', '--', 'notes/new file.md']])
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    expect(await ui.find({ key: 'commit' })).toBeDefined()
+    expect(await ui.find({ text: 'Deleted notes/new file.md.' })).toBeDefined()
+
+    // ‹ Back returns to the lists as well.
+    await ui.press({ key: 'diff:staged:README.md' })
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    await ui.press({ key: 'diff-back' })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+    expect(await ui.find({ key: 'commit' })).toBeDefined()
+
     await ui.unmount()
   }
 })

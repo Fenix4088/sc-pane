@@ -10,11 +10,13 @@ import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { refreshWithSettings } from '../../actions/panes'
 import { createConfig } from '../../actions/config'
+import { closeDiff, openDiff } from '../../actions/diff'
 import { generate } from '../../actions/message'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
 import { GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
+import { diffOrder, type DiffSide } from '../../helpers/diff'
 import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
 import { draftOf, errorText, plural, splitPath } from '../../helpers/text'
 import { plainOnTerminal, shortcut } from '../../helpers/view'
@@ -33,6 +35,7 @@ import { BranchSection, type BranchActions } from './BranchSection'
 import { Changes, CleanTree, type ChangesActions } from './Changes'
 import { CommitList } from './CommitList'
 import { CommitSection, type CommitActions } from './CommitSection'
+import { DiffView, type DiffActions } from './DiffView'
 import { MoreMenu, type MoreActions } from './MoreMenu'
 import { Stashes, type StashActions } from './Stashes'
 
@@ -123,7 +126,7 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
 
 export async function drawSourceControl($: EngineInterface, kit: Kit, options: ConfigOptions) {
   const { Box, Text, Button } = kit
-  const { stored, repo, draft, busy, notice, ui, config, gitHooks } = await readPaneView($)
+  const { stored, repo, draft, busy, notice, ui, diff, config, gitHooks } = await readPaneView($)
 
   // Handler factories: each returns a press handler, so nothing runs while drawing.
   const act = (label: string, action: () => Promise<void>) => () => {
@@ -263,7 +266,16 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     tell,
   }
 
+  // A file's diff shows in place of the lists (FR-DIFF-1); a question, menu or form left open is put away.
+  const openDiffOf = (side: DiffSide, path: string): OnPress => () => {
+    void (async () => {
+      await setUi($, { confirm: null, menu: null, more: null, prompt: null, branchFilter: null })
+      await openDiff($, side, path)
+    })().catch(error => setNotice($, 'error', errorText(error)))
+  }
+
   const changes: ChangesActions = {
+    open: (file, kind) => openDiffOf(kind, file.path),
     toggle,
     ask,
     stage: file => act('Staging…', () => stageFile($, file)),
@@ -331,6 +343,53 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     return act('Undoing…', () => undoLastCommit($))
   }
   const question = asked ? questionOf(asked) : null
+  const questionCard = question && (
+    <ConfirmCard
+      kit={kit}
+      text={question.text}
+      confirmKey={question.confirmKey}
+      cancelKey={question.cancelKey}
+      confirmLabel={question.label}
+      cancelLabel={question.cancelLabel}
+      onConfirm={confirmAsked()}
+      onCancel={asked?.kind === 'trust' ? answerTrust(false, asked.action) : cancel}
+    />
+  )
+
+  // One file's diff in place of everything under the top bar (FR-DIFF-*). Previous and Next step through the
+  // changed files in the order the lists show them; at either end they are dimmed and say why.
+  if (diff) {
+    const order = diffOrder(repo.staged, repo.unstaged, isTree)
+    const position = order.findIndex(one => one.side === diff.side && one.path === diff.path)
+    const before = position > 0 ? order[position - 1] : undefined
+    const after = position >= 0 ? order[position + 1] : undefined
+    const file = (diff.side === 'staged' ? repo.staged : repo.unstaged).find(one => one.path === diff.path)
+    const diffActions: DiffActions = {
+      back: () => {
+        void (async () => {
+          await setUi($, { confirm: null })
+          await closeDiff($)
+        })()
+      },
+      prev: before ? openDiffOf(before.side, before.path) : tell('This is the first changed file.'),
+      next: after ? openDiffOf(after.side, after.path) : tell('This is the last changed file.'),
+      stage: file ? changes.stage(file) : cancel,
+      unstage: file ? changes.unstage(file) : cancel,
+      discard: ask(`file:${diff.path}`),
+    }
+
+    return (
+      <Box flexDirection="column" gap="lg">
+        <TopBar kit={kit} tab="changes" actions={tabs}>
+          {refreshButton}
+        </TopBar>
+        <DiffView kit={kit} diff={diff} file={file} position={position} total={order.length} actions={diffActions}>
+          {toast}
+          {questionCard}
+        </DiffView>
+      </Box>
+    )
+  }
 
   // On desktop the ⋯ menu's lists float over the content instead of pushing it down; a form, and every menu on
   // the terminal, stays in the flow (OPEN-9).
@@ -384,18 +443,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           actions={commit}
         />
         {toast}
-        {question && (
-          <ConfirmCard
-            kit={kit}
-            text={question.text}
-            confirmKey={question.confirmKey}
-            cancelKey={question.cancelKey}
-            confirmLabel={question.label}
-            cancelLabel={question.cancelLabel}
-            onConfirm={confirmAsked()}
-            onCancel={asked?.kind === 'trust' ? answerTrust(false, asked.action) : cancel}
-          />
-        )}
+        {questionCard}
         {hasChanges ? (
           <Changes
             kit={kit}

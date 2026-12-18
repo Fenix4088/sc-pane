@@ -4,7 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { ConfigState, Draft, GitHooksState, GraphState, HookRun, Notice, PaneUi, Prompt, Repo } from '../types'
+import type { ConfigState, Draft, FileDiff, GitHooksState, GraphState, HookRun, Notice, PaneUi, Prompt, Repo } from '../types'
 import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, PANE_UI_START, TRUST_KEY } from './constants'
 import { DEFAULT_SETTINGS } from './helpers/config'
 import { errorText } from './helpers/text'
@@ -15,6 +15,7 @@ const draftState = atom({ plugin: 'sc-pane', key: 'draft' } as const, { subject:
 const busyState = atom({ plugin: 'sc-pane', key: 'busy' } as const, null)
 const noticeState = atom({ plugin: 'sc-pane', key: 'notice' } as const, null)
 const uiState = atom({ plugin: 'sc-pane', key: 'ui' } as const, PANE_UI_START)
+const diffState = atom({ plugin: 'sc-pane', key: 'diff' } as const, null)
 const graphState = atom({ plugin: 'sc-pane', key: 'graph' } as const, GRAPH_START)
 const configState = atom({ plugin: 'sc-pane', key: 'config' } as const, CONFIG_START)
 const gitHooksState = atom({ plugin: 'sc-pane', key: 'gitHooks' } as const, GIT_HOOKS_START)
@@ -27,11 +28,12 @@ export type PaneView = {
   busy: string | null
   notice: Notice | null
   ui: PaneUi
+  diff: FileDiff | null
   config: ConfigState
   gitHooks: GitHooksState
 }
 
-export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'config' | 'gitHooks'> & { graph: GraphState }
+export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'diff' | 'config' | 'gitHooks'> & { graph: GraphState }
 
 // Everything the Source Control pane draws from, in one read.
 export async function readPaneView($: EngineInterface): Promise<PaneView> {
@@ -41,6 +43,7 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
   const notice = await read($, noticeState)
   // A value saved by an earlier version of the pane may lack the newer fields.
   const saved: Partial<PaneUi> = await read($, uiState)
+  const diff = await readDiff($)
   const config = await readConfigState($)
   const gitHooks = await readGitHooksState($)
 
@@ -51,6 +54,7 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
     busy,
     notice,
     ui: { ...PANE_UI_START, ...saved },
+    diff,
     config,
     gitHooks,
   }
@@ -137,6 +141,30 @@ export async function readTab($: EngineInterface): Promise<PaneUi['tab']> {
 
 export async function setUi($: EngineInterface, change: Partial<PaneUi>) {
   await update($, uiState, ui => ({ ...ui, ...change }))
+}
+
+// The file the Source Control tab shows as a diff (FR-DIFF-*), or null for its lists; read while drawing, it
+// subscribes the pane to it. A value without the fields this version reads counts as none.
+export async function readDiff($: EngineInterface): Promise<FileDiff | null> {
+  const saved: Partial<FileDiff> | null = await read($, diffState)
+  if (!saved || typeof saved.path !== 'string' || (saved.side !== 'staged' && saved.side !== 'changes')) return null
+
+  return { text: null, note: null, isCut: false, lines: 0, ...saved, path: saved.path, side: saved.side }
+}
+
+export async function setDiff($: EngineInterface, next: FileDiff | null) {
+  await update($, diffState, () => next)
+}
+
+// Changes the shown diff only while it still shows `path` when the write lands, and only when the change is new,
+// so a read that finishes after the person stepped to another file is dropped and the 5 s timer redraws nothing.
+export async function editDiff($: EngineInterface, path: string, change: Partial<FileDiff>) {
+  const shown = await readDiff($)
+  if (!shown || shown.path !== path) return
+  const next = { ...shown, ...change }
+  if (JSON.stringify(next) !== JSON.stringify(shown)) {
+    await update($, diffState, diff => (diff && diff.path === path ? next : diff))
+  }
 }
 
 // Changes the open form only if one is still open when the write lands.

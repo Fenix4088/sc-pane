@@ -6,7 +6,7 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 
 ## Features
 
-- **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first.
+- **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first. Press a file to see its diff in the pane and step through the changed files.
 - **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, commit and sync, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
 - **✦ Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
 - **Sync:** fetch, pull, push, publish a new branch, and a one-click sync that pulls before it pushes. Incoming and outgoing commits are listed.
@@ -53,7 +53,7 @@ In a git repository the Source Control pane opens when the session starts. You c
 | `/sc-pane-graph` | The pane on its Graph tab (also the **Graph** tab at the top of the pane) |
 | `/sc-pane-hooks` | The pane on its Git hooks tab (also the **Git hooks** tab at the top of the pane) |
 
-Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch. Enter in the message box commits.
+Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file. Enter in the message box commits.
 
 ## Settings
 

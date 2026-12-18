@@ -16,6 +16,7 @@ export function toKit(elements: ElementTable, surface: RenderSurface): Kit {
     Input: surface !== 'mobile' && 'Input' in elements ? elements.Input : undefined,
     Select: surface !== 'mobile' && 'Select' in elements ? elements.Select : undefined,
     Svg: surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined,
+    Code: elements.Code,
   }
 }
 

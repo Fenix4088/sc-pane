@@ -1,5 +1,5 @@
 // STAGED and CHANGES, as a list or as a folder tree, with their row actions (FR-CHG-1 to 4); the clean-tree
-// state when there are none (FR-CHG-5).
+// state when there are none (FR-CHG-5). Pressing a file opens its diff (FR-DIFF-1).
 import type { FileChange } from '../../../types'
 import { CLEAN_TEXT, CLEAN_TITLE, ICON, LIST_LIMIT, TINT, TONE } from '../../constants'
 import { printable, shortDir, splitPath } from '../../helpers/text'
@@ -12,6 +12,7 @@ import { SectionHeader } from './SectionHeader'
 type FileKind = 'staged' | 'changes'
 
 export type ChangesActions = {
+  open: (file: FileChange, kind: FileKind) => OnPress
   toggle: (id: string) => OnPress
   ask: (confirm: string) => OnPress
   stage: (file: FileChange) => OnPress
@@ -148,6 +149,8 @@ function FolderRow(
 }
 
 // The status letter, the file name, its folder dimmed (list view), the row actions on hover, and the line counts.
+// The letter, name and folder are one plain Button holding a card, so a press anywhere on them opens the file's
+// diff (FR-DIFF-1); a card cannot hold other Buttons, so the row actions and counts sit beside it.
 // Row actions are bare icons on every surface (FR-CHG-2); the section actions on the title row stay grey buttons.
 function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: number; showDir: boolean }) {
   const { Box, Text, Button } = props.kit
@@ -163,20 +166,24 @@ function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: numb
       paddingLeft={props.indent}
       hover={kit.isDesktop ? { backgroundColor: TINT.hover } : undefined}
     >
-      <Text color={codeColor(file.code)} weight="bold" mono>
-        {file.code}
-      </Text>
-      <Box flexShrink={1}>
-        <Text wrap="truncate-end">{printable(name)}</Text>
-      </Box>
       <Box flexGrow={1} flexShrink={1}>
-        {props.showDir && dir ? (
-          <Text size="footnote" dimColor wrap="truncate-end">
-            {printable(shortDir(dir))}
-          </Text>
-        ) : (
-          <Text> </Text>
-        )}
+        <Button key={`diff:${kind}:${file.path}`} plain onPress={actions.open(file, kind)}>
+          <Box flexDirection="row" gap="sm" alignItems="center">
+            <Text color={codeColor(file.code)} weight="bold" mono>
+              {file.code}
+            </Text>
+            <Box flexShrink={1}>
+              <Text wrap="truncate-end">{printable(name)}</Text>
+            </Box>
+            {props.showDir && dir ? (
+              <Box flexShrink={1}>
+                <Text size="footnote" dimColor wrap="truncate-end">
+                  {printable(shortDir(dir))}
+                </Text>
+              </Box>
+            ) : null}
+          </Box>
+        </Button>
       </Box>
       <HoverActions kit={kit}>
         {kind === 'staged' ? (
@@ -194,7 +201,7 @@ function FileRow(props: Props & { kind: FileKind; file: FileChange; indent: numb
 }
 
 // `+a −r` in green and red; nothing for an untracked or binary file, which has no counts.
-function LineCounts(props: { kit: Kit; file: FileChange }) {
+export function LineCounts(props: { kit: Kit; file: FileChange }) {
   const { Box, Text } = props.kit
   const { added, removed } = props.file
   if (!added && !removed) return null

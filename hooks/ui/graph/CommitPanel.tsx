@@ -1,12 +1,12 @@
 // The selected commit, opened under its row with the lanes carried on beside it (FR-GR-7 to 9): hash and Copy,
 // author and age, the full subject, the changed files, then the actions and any question they ask.
 import type { GraphCommit, GraphState } from '../../../types'
-import { GRAPH_CONFIRM_LABEL, LIST_LIMIT, TINT } from '../../constants'
+import { GRAPH_CONFIRM_LABEL, LIST_LIMIT, ROUNDED, TINT } from '../../constants'
 import { continuingCells } from '../../helpers/lanes'
 import { wrapText } from '../../helpers/text'
 import { codeColor } from '../../helpers/view'
 import type { Kit, LaneCell, LaneRow, OnPress } from '../../types'
-import { Lanes } from './GraphRow'
+import { Lanes, rowPadding } from './GraphRow'
 
 type ConfirmKind = NonNullable<GraphState['confirm']>
 
@@ -39,6 +39,24 @@ function question(kind: ConfirmKind, commit: GraphCommit, branch: string): strin
   return `Check out ${commit.hash} with no branch? Commits made there belong to no branch until you create one.`
 }
 
+// What the open commit's row and panel stand on: on a desktop, a translucent blue ground with the corners of the row's
+// highlight. It is a layer of its own, because its border would push the lanes out of line. The layer lies over what
+// comes before it and what has no layer itself, so the content holds an empty one, which puts it on top.
+export function OpenCommit(props: { kit: Kit; hash: string; children?: JSX.Children }) {
+  const { Box } = props.kit
+  const { kit, hash, children } = props
+
+  return (
+    <Box key={`open:${hash}`} flexDirection="column">
+      {kit.isDesktop && <Box position="absolute" top={0} bottom={0} left={0} right={0} padding={0} {...ROUNDED} backgroundColor={TINT.selected} />}
+      <Box flexDirection="column">
+        {children}
+        {kit.isDesktop && <Box position="absolute" top={0} left={0} width={0} height={0} />}
+      </Box>
+    </Box>
+  )
+}
+
 export function CommitPanel(props: Props) {
   const { Box, Text, Button } = props.kit
   const { kit, commit, graph, actions } = props
@@ -46,7 +64,7 @@ export function CommitPanel(props: Props) {
   const line = { kit, cells, lanes: props.lanes }
 
   return (
-    <Box flexDirection="column" backgroundColor={kit.isDesktop ? TINT.selected : undefined}>
+    <Box flexDirection="column" paddingX={rowPadding(kit)}>
       <PanelLine {...line}>
         <Text mono size="footnote" backgroundColor={kit.isDesktop ? TINT.neutral : undefined}>
           {kit.isDesktop ? ` ${commit.hash} ` : commit.hash}

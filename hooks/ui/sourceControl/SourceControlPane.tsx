@@ -7,6 +7,7 @@ import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../ac
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
+import { showHarnessTab } from '../../actions/harness'
 import { refreshGraph } from '../../actions/graph'
 import { refreshWithSettings } from '../../actions/panes'
 import { createConfig } from '../../actions/config'
@@ -14,7 +15,7 @@ import { closeDiff, openDiff } from '../../actions/diff'
 import { generate } from '../../actions/message'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
-import { GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
+import { GAP, GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { diffOrder, type DiffSide } from '../../helpers/diff'
 import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
@@ -30,7 +31,7 @@ import {
   setUi,
 } from '../../store'
 import type { ConfigOptions, Kit, OnPress, StashMode } from '../../types'
-import { ConfirmCard, TopBar, Toast, type TabActions } from '../common'
+import { ConfirmCard, IconButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { BranchSection, type BranchActions } from './BranchSection'
 import { Changes, CleanTree, type ChangesActions } from './Changes'
 import { CommitList } from './CommitList'
@@ -125,7 +126,7 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
 }
 
 export async function drawSourceControl($: EngineInterface, kit: Kit, options: ConfigOptions) {
-  const { Box, Text, Button } = kit
+  const { Box, Text } = kit
   const { stored, repo, draft, busy, notice, ui, diff, config, gitHooks } = await readPaneView($)
 
   // Handler factories: each returns a press handler, so nothing runs while drawing.
@@ -161,19 +162,14 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
       })()
     },
     showHooks,
+    showHarness: () => void showHarnessTab($).catch(error => setNotice($, 'error', errorText(error))),
   }
   const isGenerating = busy === GENERATING
   const toast = (
     <Toast kit={kit} busy={isGenerating ? null : busy} notice={notice} onDismiss={() => void clearNotice($)} onDetails={showHooks} />
   )
   const refreshButton = (
-    <Button
-      key="refresh"
-      label="↻"
-      plain={plainOnTerminal(kit)}
-      hotkey={shortcut(kit, 'r')}
-      onPress={act('Refreshing…', () => refreshWithSettings($, options))}
-    />
+    <RefreshButton kit={kit} id="refresh" onPress={act('Refreshing…', () => refreshWithSettings($, options))} />
   )
 
   if (!repo) {
@@ -379,7 +375,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     }
 
     return (
-      <Box flexDirection="column" gap="lg">
+      <Box flexDirection="column" gap={GAP.area}>
         <TopBar kit={kit} tab="changes" actions={tabs}>
           {refreshButton}
         </TopBar>
@@ -408,21 +404,23 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     />
   )
 
-  // Sections sit further apart than the rows inside them, where the design draws a divider. Everything under the
-  // top bar is one Box, so a floating menu can be its last child: placed at its top, painted over the rest.
+  // Areas sit further apart than the rows inside them (`GAP`). Everything under the top bar is one Box, so a floating
+  // menu can be its last child: placed at its top, painted over the rest.
   return (
-    <Box flexDirection="column" gap="lg">
+    <Box flexDirection="column" gap={GAP.area}>
       <TopBar kit={kit} tab="changes" actions={tabs}>
         {refreshButton}
-        <Button
-          key="more"
-          label="⋯"
+        <IconButton
+          kit={kit}
+          id="more"
+          icon="ellipsis"
+          name="More actions"
           plain={plainOnTerminal(kit)}
           hotkey={shortcut(kit, 'm')}
           onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null })}
         />
       </TopBar>
-      <Box flexDirection="column" gap="lg">
+      <Box flexDirection="column" gap={GAP.area}>
         {!isMenuFloating && moreMenu}
         <BranchSection
           kit={kit}
@@ -457,7 +455,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           <CleanTree kit={kit} isCompact={isOutOfSync} />
         )}
         {isOutOfSync && (
-          <Box flexDirection="column" gap="sm">
+          <Box flexDirection="column" gap={kit.isDesktop ? GAP.area : 'sm'}>
             <CommitList
               kit={kit}
               id="incoming"

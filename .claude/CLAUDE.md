@@ -8,6 +8,10 @@ The visual reference for the Source Control tab is the **Source Control Panel Re
 
 What the engine can and cannot draw, for designers, is kept in the **Claude Code plugin UI (sc-pane)** design system (https://claude.ai/artifact/DYY3BVaUYnLJHNN3YGMWcu), linked to the canvas, and in the doc **Source Control pane: engine limits for the design** (https://claude.ai/artifact/SVMyQ7Cx4CgVSvLRiKNFhF). Update both when the plugin learns to draw something new or a limit turns out wrong. Engine docs: https://code.claude.com/docs/en/plugins/mods/interface (elements per app) and https://code.claude.com/docs/en/plugins/mods/reference (limits); element props are only in the generated `.claude-plugin/types/claude-code/index.d.ts`.
 
+## Icons
+
+Icons come from **Lucide** only (https://lucide.dev/icons/), copied into `ICON` in `hooks/constants.ts`: the engine refuses npm imports, so never add an icon package as a dependency. Read `.claude/ICONS.md` before adding, changing or removing an icon. It holds the rules (source, licence, colour, what each app draws), the list of icons with the glyph each one has on the terminal, and the glyphs that stay text. Keep that list in step with the code.
+
 ## Requirements
 
 The requirements and current-state spec is `.claude/REQUIREMENTS.md` (imported below). Read it before changing behaviour; it holds the business rules (BR-*), functional requirements (FR-*), engine constraints (NFR-*), test list and open items (OPEN-*).

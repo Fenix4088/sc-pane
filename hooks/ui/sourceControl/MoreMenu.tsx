@@ -154,7 +154,7 @@ function BranchCommands(props: Props & { choices: Choices }) {
           : actions.tell('Check out a branch to merge into first.'),
     },
   ]
-  const back: MenuEntry[] = [{ id: 'more-back', label: '‹ Back', onPress: actions.open('main') }]
+  const back: MenuEntry[] = [{ id: 'more-back', label: 'Back', isBack: true, onPress: actions.open('main') }]
 
   return <MenuCard kit={kit} groups={[commands, back]} isFloating={props.isFloating} />
 }

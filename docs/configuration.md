@@ -28,7 +28,7 @@ Leave `generate.model` out of a repository file unless the whole team should use
 
 ### When changes apply
 
-The plugin checks the files when a session starts, every 5 seconds while the pane is open, after each Claude turn, when you press ↻ and when you press ✦ Generate. It reads a file again only when it has changed, so an edit applies within seconds and needs no reload. Once built, `pane.openOnStart`, `pane.refreshSeconds` and `pane.autoFetchMinutes` will apply from the next session.
+The plugin checks the files when a session starts, every 5 seconds while the pane is open, after each Claude turn, when you press Refresh and when you press Generate. It reads a file again only when it has changed, so an edit applies within seconds and needs no reload. Once built, `pane.openOnStart`, `pane.refreshSeconds` and `pane.autoFetchMinutes` will apply from the next session.
 
 ### Mistakes in the file
 
@@ -71,7 +71,7 @@ A team repository that uses Conventional Commits with fixed scopes and has Jira 
 }
 ```
 
-On the branch `feature/SC-142-tree-view`, **✦ Generate** could then write:
+On the branch `feature/SC-142-tree-view`, **Generate** could then write:
 
 ```text
 feat(ui): show changes as a folder tree

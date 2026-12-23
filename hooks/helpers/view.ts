@@ -2,6 +2,7 @@
 import type { ElementTable, RenderSurface } from 'claude-code'
 
 import type { Repo } from '../../types'
+import { GAP, INK, type ButtonIcon, type Ink } from '../constants'
 import type { Kit } from '../types'
 
 // Picks the elements a component needs from the surface's table; the optional ones are absent where unsupported.
@@ -17,6 +18,7 @@ export function toKit(elements: ElementTable, surface: RenderSurface): Kit {
     Select: surface !== 'mobile' && 'Select' in elements ? elements.Select : undefined,
     Svg: surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined,
     Code: elements.Code,
+    Markdown: elements.Markdown,
   }
 }
 
@@ -32,8 +34,57 @@ export function plainOnTerminal(kit: Kit): true | undefined {
   return kit.isDesktop ? undefined : true
 }
 
-export function svg(paths: string, stroke: string, size: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
+// The room between two sections: 12 px on a desktop, a blank row elsewhere (`GAP`).
+export function sectionGap(kit: Kit): 'sm' | 'md' {
+  return kit.isDesktop ? GAP.section : 'md'
+}
+
+// The room between a heading and its list: 8 px on a desktop, none elsewhere.
+export function listGap(kit: Kit): 'xs' | undefined {
+  return kit.isDesktop ? GAP.list : undefined
+}
+
+// The room between the lines of one block of text: 4 px on a desktop, none elsewhere, where a gap is whole rows.
+export function tightGap(kit: Kit): number | undefined {
+  return kit.isDesktop ? GAP.tight : undefined
+}
+
+export function svg(paths: string, stroke: string | Ink, size: number, opacity = 1): string {
+  const faded = opacity < 1 ? ` opacity="${opacity}"` : ''
+  const [ink, style] = typeof stroke === 'string' ? [stroke, ''] : [stroke.onDark, `<style>${onLight(stroke)}</style>`]
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${faded}>${style}${paths}</svg>`
+}
+
+// What turns an icon's stroke with the app's theme.
+function onLight(ink: Ink): string {
+  return `@media (prefers-color-scheme:light){svg{stroke:${ink.onLight}}}`
+}
+
+// How far an icon may move past its own edge without being cut, in pixels on every side.
+const MOVE_ROOM = 2
+
+// The width and height an icon of `size` takes once drawn with room to move.
+export function liveSize(size: number): number {
+  return size + 2 * MOVE_ROOM
+}
+
+// An icon-only button's icon: white on the dark theme, dark on the light one, and moving when given a move. A person
+// who asked their system for less motion gets it still.
+export function liveSvg(paths: string, size: number, options: { move?: string; opacity?: number } = {}): string {
+  const box = liveSize(size)
+  const room = (MOVE_ROOM * 24) / size
+  const faded = options.opacity === undefined ? '' : ` opacity="${options.opacity}"`
+  const move = options.move
+    ? `g{transform-origin:12px 12px}${options.move}@media (prefers-reduced-motion:reduce){*{animation:none!important}}`
+    : ''
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}" viewBox="${-room} ${-room} ${24 + 2 * room} ${24 + 2 * room}" fill="none" stroke="${INK.onDark}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${faded}><style>${onLight(INK)}${move}</style><g>${paths}</g></svg>`
+}
+
+// Discarding an untracked file deletes it, so it shows a bin and says so (FR-CHG-2, FR-DIFF-3).
+export function discardFace(code: string): { icon: ButtonIcon; word: string } {
+  return code === 'U' ? { icon: 'trash2', word: 'Delete' } : { icon: 'undo2', word: 'Discard' }
 }
 
 export function codeColor(code: string): string {

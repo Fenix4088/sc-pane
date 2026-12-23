@@ -3,8 +3,9 @@
 // line and any question, then the hunks drawn by the engine's own Code element.
 import type { FileChange, FileDiff } from '../../../types'
 import { plural, printable, shortDir, splitPath } from '../../helpers/text'
-import { codeColor, plainOnTerminal, shortcut } from '../../helpers/view'
+import { codeColor, discardFace, plainOnTerminal, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
+import { BackButton, IconButton } from '../common'
 import { LineCounts } from './Changes'
 
 export type DiffActions = {
@@ -38,25 +39,38 @@ function sideText(diff: FileDiff, file: FileChange | undefined): string {
 }
 
 export function DiffView(props: Props) {
-  const { Box, Text, Button } = props.kit
+  const { Box, Text } = props.kit
   const { kit, diff, file, position, total, actions } = props
   const { name, dir } = splitPath(diff.path)
   const grey = plainOnTerminal(kit)
+  const discard = discardFace(file?.code ?? '')
 
   return (
     <Box flexDirection="column" gap="md">
       <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Button key="diff-back" label="‹ Back" plain={grey} hotkey={shortcut(kit, 'b')} onPress={actions.back} />
+        <BackButton kit={kit} id="diff-back" onPress={actions.back} />
         <Box flexDirection="row" gap="xs" alignItems="center">
-          <Button key="diff-prev" label="‹" plain={grey} dimColor={position <= 0} hotkey={shortcut(kit, '[')} onPress={actions.prev} />
+          <IconButton
+            kit={kit}
+            id="diff-prev"
+            icon="chevronLeft"
+            name="Previous file"
+            plain={grey}
+            dimColor={position <= 0}
+            hotkey={shortcut(kit, '[')}
+            onPress={actions.prev}
+          />
           {position >= 0 && (
             <Text size="footnote" dimColor tabular>
               {`${position + 1} of ${total}`}
             </Text>
           )}
-          <Button
-            key="diff-next"
-            label="›"
+          <IconButton
+            kit={kit}
+            id="diff-next"
+            icon="chevronRight"
+            name="Next file"
+            glyph="›"
             plain={grey}
             dimColor={position < 0 || position >= total - 1}
             hotkey={shortcut(kit, ']')}
@@ -67,7 +81,7 @@ export function DiffView(props: Props) {
       <Box flexDirection="column" gap="xs">
         <Box key="diff-file" flexDirection="row" gap="sm" alignItems="center">
           {file && (
-            <Text color={codeColor(file.code)} weight="bold" mono>
+            <Text size="caption" color={codeColor(file.code)} weight="bold" mono>
               {file.code}
             </Text>
           )}
@@ -92,11 +106,18 @@ export function DiffView(props: Props) {
           {file && (
             <Box flexDirection="row" gap="xs" flexShrink={0}>
               {diff.side === 'staged' ? (
-                <Button key="diff-unstage" label="− Unstage" plain={grey} onPress={actions.unstage} />
+                <IconButton kit={kit} id="diff-unstage" icon="minus" text="Unstage" plain={grey} onPress={actions.unstage} />
               ) : (
                 [
-                  <Button key="diff-discard" label={file.code === 'U' ? '↺ Delete' : '↺ Discard'} plain={grey} onPress={actions.discard} />,
-                  <Button key="diff-stage" label="+ Stage" plain={grey} onPress={actions.stage} />,
+                  <IconButton
+                    kit={kit}
+                    id="diff-discard"
+                    icon={discard.icon}
+                    text={discard.word}
+                    plain={grey}
+                    onPress={actions.discard}
+                  />,
+                  <IconButton kit={kit} id="diff-stage" icon="plus" text="Stage" plain={grey} onPress={actions.stage} />,
                 ]
               )}
             </Box>

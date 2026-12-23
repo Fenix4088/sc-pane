@@ -6,7 +6,7 @@ import { branchOptions, pickerOptions, searchOptions } from '../../helpers/branc
 import { plural, printable } from '../../helpers/text'
 import { shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { Icon, MenuCard } from '../common'
+import { Icon, IconButton, MenuCard } from '../common'
 
 export type BranchActions = {
   pick: (value: string) => void
@@ -36,7 +36,7 @@ export function BranchSection(props: Props) {
   const { Box } = props.kit
 
   return (
-    <Box flexDirection="column" gap="sm">
+    <Box flexDirection="column" gap="xs">
       <BranchPicker {...props} />
       <BranchSearch {...props} />
       <SyncLine {...props} />
@@ -54,7 +54,7 @@ function BranchPicker(props: Props) {
 
   return (
     <Box flexDirection="row" gap="sm" alignItems="center">
-      {props.kit.Svg ? <Icon kit={props.kit} paths={ICON.branch} alt="Branch" size={15} /> : <Text dimColor>⎇</Text>}
+      {props.kit.Svg ? <Icon kit={props.kit} paths={ICON.gitBranch} alt="Branch" size={16} /> : <Text dimColor>⎇</Text>}
       {Select && picker.length > 0 ? (
         <Select
           key="branch"
@@ -96,7 +96,7 @@ function SyncLine(props: Props) {
       </Text>
       {state.upstream && (
         <Box flexShrink={1}>
-          <Text size="footnote" mono dimColor wrap="truncate-end">
+          <Text size="caption" mono dimColor wrap="truncate-end">
             {printable(state.upstream)}
           </Text>
         </Box>
@@ -108,14 +108,14 @@ function SyncLine(props: Props) {
 // In sync: Fetch, Pull and Push, dimmed at 0. Ahead or behind: Sync, then fetch and ⋯ (pull or push only).
 // No upstream: Publish alone (Fetch stays in the ⋯ menu).
 function RemoteButtons(props: Props) {
-  const { Box, Button } = props.kit
+  const { Box } = props.kit
   const { kit, repo, actions } = props
   const fetchKey = shortcut(kit, 'f')
 
   if (repo.branch === 'detached HEAD') {
     return (
       <Box flexDirection="row" gap="sm">
-        <Button key="fetch" label="⤓ Fetch" hotkey={fetchKey} onPress={actions.fetch} />
+        <IconButton kit={kit} id="fetch" icon="arrowDownToLine" text="Fetch" hotkey={fetchKey} onPress={actions.fetch} />
       </Box>
     )
   }
@@ -123,7 +123,7 @@ function RemoteButtons(props: Props) {
   if (!repo.upstream) {
     return (
       <Box flexDirection="row" gap="sm" alignItems="center">
-        <Button key="publish" label="↑ Publish" variant="primary" hotkey={shortcut(kit, 'p')} onPress={actions.publish} />
+        <IconButton kit={kit} id="publish" icon="cloudUpload" text="Publish" isPrimary hotkey={shortcut(kit, 'p')} onPress={actions.publish} />
       </Box>
     )
   }
@@ -131,17 +131,21 @@ function RemoteButtons(props: Props) {
   if (repo.ahead === 0 && repo.behind === 0) {
     return (
       <Box flexDirection="row" gap="sm" alignItems="center">
-        <Button key="fetch" label="⤓ Fetch" hotkey={fetchKey} onPress={actions.fetch} />
-        <Button
-          key="pull"
-          label={`↓ Pull ${repo.behind}`}
+        <IconButton kit={kit} id="fetch" icon="arrowDownToLine" text="Fetch" hotkey={fetchKey} onPress={actions.fetch} />
+        <IconButton
+          kit={kit}
+          id="pull"
+          icon="arrowDown"
+          text={`Pull ${repo.behind}`}
           hotkey={shortcut(kit, 'l')}
           dimColor={repo.behind === 0}
           onPress={actions.pull}
         />
-        <Button
-          key="push"
-          label={`↑ Push ${repo.ahead}`}
+        <IconButton
+          kit={kit}
+          id="push"
+          icon="arrowUp"
+          text={`Push ${repo.ahead}`}
           hotkey={shortcut(kit, 'p')}
           dimColor={repo.ahead === 0}
           onPress={actions.push}
@@ -152,15 +156,22 @@ function RemoteButtons(props: Props) {
 
   return (
     <Box flexDirection="row" gap="sm" alignItems="center">
-      <Button
-        key="sync"
-        label={`↻ Sync ↓${repo.behind} ↑${repo.ahead}`}
-        variant="primary"
+      <IconButton
+        kit={kit}
+        id="sync"
+        icon="refreshCw"
+        text="Sync"
+        counts={[
+          { icon: 'arrowDown', text: String(repo.behind) },
+          { icon: 'arrowUp', text: String(repo.ahead) },
+        ]}
+        name={`Sync: pull ${repo.behind}, push ${repo.ahead}`}
+        isPrimary
         hotkey={shortcut(kit, 's')}
         onPress={actions.sync}
       />
-      <Button key="fetch" label="⤓" hotkey={fetchKey} onPress={actions.fetch} />
-      <Button key="remote-menu" label="⋯" onPress={actions.toggleRemoteMenu} />
+      <IconButton kit={kit} id="fetch" icon="arrowDownToLine" name="Fetch" hotkey={fetchKey} onPress={actions.fetch} />
+      <IconButton kit={kit} id="remote-menu" icon="ellipsis" name="More sync actions" onPress={actions.toggleRemoteMenu} />
     </Box>
   )
 }

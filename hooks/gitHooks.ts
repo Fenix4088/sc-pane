@@ -3,6 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { ConfigSource, GitHook, GitHooksState, Settings } from '../types'
+import { exists, isWindowsHost, readJson, readText } from './files'
 import { git } from './git'
 import {
   gitBinFrom,
@@ -40,38 +41,6 @@ const SOURCE_LABEL: Record<ConfigSource, string> = { user: 'Your sc-pane.json', 
 // A folder to read: where it is, whether git (or sc-pane.json) makes its hooks run, and whether the repository's
 // file named it.
 type Folder = { path: string; isActive: boolean; fromRepoFile: boolean }
-
-async function exists($: EngineInterface, path: string): Promise<boolean> {
-  try {
-    return await $.fs.exists(path)
-  } catch {
-    return false
-  }
-}
-
-async function readText($: EngineInterface, path: string, length = 65_536): Promise<string> {
-  try {
-    return await $.fs.read(path, { offset: 0, length })
-  } catch {
-    return ''
-  }
-}
-
-async function readJson($: EngineInterface, path: string): Promise<unknown> {
-  try {
-    return JSON.parse(await readText($, path))
-  } catch {
-    return undefined
-  }
-}
-
-async function isWindowsHost($: EngineInterface): Promise<boolean> {
-  try {
-    return (await $.session.machine()).sysname === 'Windows_NT'
-  } catch {
-    return false
-  }
-}
 
 async function gitOut($: EngineInterface, root: string, args: string[]): Promise<string> {
   try {

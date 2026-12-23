@@ -1,8 +1,9 @@
 // Entry point: reads the options and wires every hook. The work lives in the modules it imports:
-// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its three tabs).
+// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its four tabs).
 import type { Register } from 'claude-code'
 
 import { refreshGitHooks } from './actions/gitHooks'
+import { recordSkillPath } from './actions/harness'
 import {
   commandFailed,
   openPane,
@@ -57,6 +58,14 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'sc-pane' }, async $ => runPaneCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-graph' }, async $ => runGraphCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-hooks' }, async $ => runHooksCommand($)).catch(commandFailed)
+
+  // A skill's path arrives only when it runs; the Harness tab keeps it to show a plugin's skill file (FR-HARN-7).
+  on('skill.prompt', async ($, e, next) => {
+    const result = await next(e)
+    if (e.path) await recordSkillPath($, e.skill, e.path).catch(() => undefined)
+
+    return result
+  })
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)

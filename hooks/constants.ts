@@ -1,4 +1,4 @@
-import type { ConfigState, GitHooksState, GraphState, PaneUi, Prompt } from '../types'
+import type { ConfigState, GitHooksState, GraphState, HarnessState, PaneUi, Prompt } from '../types'
 import type { StashMode } from './types'
 
 export const PANE = 'sc-pane'
@@ -190,3 +190,43 @@ export const GIT_HOOKS_START: GitHooksState = {
 // The prefix of the `$.store` key that keeps, per repository, the answer to running the folders its sc-pane.json
 // names (FR-HOOK-6).
 export const TRUST_KEY = 'hooks-trust:'
+
+export const HARNESS_START: HarnessState = {
+  root: null,
+  isRepo: false,
+  hasBreakdown: false,
+  items: [],
+  hooks: [],
+  plugins: [],
+  servers: [],
+  listing: null,
+  problems: [],
+  stamps: '',
+  open: null,
+  copied: null,
+  skillPaths: {},
+  linked: [],
+}
+
+// The Harness tab's sections, in order (FR-HARN-4). Each starts closed: an id in `ui.collapsed` means opened.
+export const HARNESS_SECTIONS = [
+  { id: 'harness-instructions', title: 'Instructions' },
+  { id: 'harness-skills', title: 'Skills' },
+  { id: 'harness-commands', title: 'Commands' },
+  { id: 'harness-agents', title: 'Agents' },
+  { id: 'harness-hooks', title: 'Claude Code hooks' },
+  { id: 'harness-plugins', title: 'Plugins' },
+  { id: 'harness-servers', title: 'MCP servers' },
+] as const
+
+// The characters of a file View file draws (FR-HARN-6), within the 100,000 the engine draws in all.
+export const HARNESS_FILE_BUDGET = 60_000
+// The bytes of a skill, command or agent file read for its frontmatter.
+export const FRONTMATTER_BYTES = 8_192
+
+export const NOT_LOADED_AGENTS_SKILL = "Not loaded: it's only in .agents/skills, and Claude Code reads skills from .claude/skills."
+export const NOT_LOADED_AGENTS_MD = 'Not loaded: nothing imports AGENTS.md, and Claude Code reads CLAUDE.md.'
+export const NOT_LOADED_UNLISTED = "Not loaded: Claude Code didn't list it. Check the file's frontmatter, then start a new session."
+export const LOADS_NEXT_SESSION = 'Loads next session: Claude Code reads skills when a session starts.'
+export const PLUGIN_PATH_UNKNOWN = "Claude Code doesn't tell the pane where a plugin's files are."
+export const PLUGIN_HOOKS_NOTE = "Hooks that plugins add aren't shown: Claude Code doesn't tell the pane about them."

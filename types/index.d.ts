@@ -59,7 +59,7 @@ export type Prompt = {
 // dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
 // branch search's text while it is open, the ⋯ menu and its form.
 export type PaneUi = {
-  tab: 'changes' | 'graph' | 'hooks'
+  tab: 'changes' | 'graph' | 'hooks' | 'harness'
   view: 'list' | 'tree'
   collapsed: string[]
   menu: 'commit' | 'remote' | null
@@ -187,6 +187,82 @@ export type GitHooksState = {
   runs: Record<string, HookRun>
 }
 
+// What the Harness tab lists (FR-HARN-4). `source` says where an item comes from: `account` is a skill synced
+// from claude.ai, `auto` an auto-memory file, `mcp` an MCP server's prompt or skill; `plugin` names the plugin or
+// server. `isLoaded` is null when the session gave no breakdown to tell (FR-HARN-2); `reason` says why an item on
+// disk is not loaded; `isLinkable` marks a skill that is only in .agents/skills (FR-HARN-8). `path` is absolute.
+export type HarnessKind = 'instruction' | 'skill' | 'command' | 'agent'
+export type HarnessSource = 'project' | 'local' | 'user' | 'account' | 'plugin' | 'mcp' | 'managed' | 'auto'
+export type HarnessItem = {
+  id: string
+  kind: HarnessKind
+  name: string
+  source: HarnessSource
+  plugin: string | null
+  tokens: number | null
+  description: string
+  path: string | null
+  shownPath: string | null
+  isLoaded: boolean | null
+  reason: string | null
+  isLinkable: boolean
+}
+
+// A Claude Code hook from one settings file (FR-HARN-4): the event, its matcher, what it runs, its timeout.
+export type HarnessHook = {
+  id: string
+  event: string
+  matcher: string
+  command: string
+  timeout: number | null
+  source: 'user' | 'project' | 'local' | 'policy'
+  file: string
+}
+
+export type HarnessPlugin = { name: string; scope: string; state: string; skills: number; commands: number; agents: number; tokens: number }
+
+export type HarnessTool = { name: string; tokens: number; isLoaded: boolean }
+
+export type HarnessServer = { name: string; scope: string; state: string; tools: HarnessTool[]; tokens: number }
+
+// The last read of the session's harness (FR-HARN-2). `root` is the folder scanned, `isRepo` whether it is a git
+// repository's root; `listing` the skill listing's counts; `problems` the sources that could not be read;
+// `stamps` the scanned folders' times, so the 5 s tick reads again only after a change. The rest is kept across
+// reads: the open row, the item whose path Copy path copied, skill paths learnt from `skill.prompt`, and skills
+// linked this session that the session's own list does not have yet.
+export type HarnessState = {
+  root: string | null
+  isRepo: boolean
+  hasBreakdown: boolean
+  items: HarnessItem[]
+  hooks: HarnessHook[]
+  plugins: HarnessPlugin[]
+  servers: HarnessServer[]
+  listing: { included: number; total: number } | null
+  problems: string[]
+  stamps: string
+  open: string | null
+  copied: string | null
+  skillPaths: Record<string, string>
+  linked: string[]
+}
+
+// The file View file shows in place of the Harness tab's lists (FR-HARN-6): the item it belongs to and what was
+// read (`text` null while reading; `note` when there is nothing to draw), cut to fit like the diff view.
+export type HarnessFile = {
+  id: string
+  name: string
+  label: string
+  tokens: number | null
+  path: string
+  shownPath: string
+  description: string
+  text: string | null
+  note: string | null
+  isCut: boolean
+  lines: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'sc-pane': {
@@ -199,6 +275,8 @@ declare module 'claude-code' {
       graph: GraphState
       config: ConfigState
       gitHooks: GitHooksState
+      harness: HarnessState
+      harnessFile: HarnessFile | null
     }
   }
 }

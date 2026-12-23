@@ -1,6 +1,6 @@
 # sc-pane: Source Control for Claude Code
 
-A Source Control pane for Claude Code, with Graph and Git hooks tabs, modelled on VS Code's Source Control view and the Git Graph extension. Review and stage changes, write or generate a commit message, commit, push, pull, sync, switch and manage branches, stash, read the commit history as a graph, and keep your repository's git hooks running, all without leaving your Claude session.
+A Source Control pane for Claude Code, with Graph, Git hooks and Harness tabs, modelled on VS Code's Source Control view and the Git Graph extension. Review and stage changes, write or generate a commit message, commit, push, pull, sync, switch and manage branches, stash, read the commit history as a graph, keep your repository's git hooks running, and see what Claude Code loads for the session, all without leaving your Claude session.
 
 It works in the terminal, the Claude desktop app's Code tab and the VS Code extension.
 
@@ -14,6 +14,7 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 - **Stash:** stash with or without untracked files or only what is staged, then apply, pop or drop.
 - **Graph:** commit history with branch lanes; open a commit under its row to see its message and files, and to branch there, cherry-pick, revert, check it out or copy its hash.
 - **Git hooks:** your repository's pre-commit, commit-msg and pre-push hooks (Husky, lint-staged, a test suite) run when you commit and push from the pane, as they do from a terminal. The **Git hooks** tab lists each hook, what it runs and how its last run went. Turn them off or skip one in `sc-pane.json`, or use **Commit without hooks** and **Push without hooks** for one action.
+- **Harness:** what Claude Code loads for the session, by kind: instructions (CLAUDE.md, rules, auto memory), skills, commands, agents, Claude Code hooks, plugins and MCP servers, each with where it comes from and its token cost. Files on disk that Claude Code doesn't load, such as a skill only in `.agents/skills` or an `AGENTS.md` nothing imports, are marked with the reason. Open a row to view its file in the pane or copy its path, and link a skill from `.agents/skills` into `.claude/skills`. It works outside a git repository too.
 - **Commit checks:** if the repository has `@commitlint/cli` installed and no commit-msg hook the pane runs, messages are checked against its rules before committing.
 
 ## Requirements
@@ -45,7 +46,7 @@ claude plugin update sc-pane@ypliasov-mods
 
 ## Usage
 
-In a git repository the Source Control pane opens when the session starts. You can also open it yourself:
+In a git repository the Source Control pane opens when the session starts. You can also open it yourself; the **Harness** tab has no command of its own, so open the pane and press the tab:
 
 | Command | Opens |
 |---|---|
@@ -53,7 +54,7 @@ In a git repository the Source Control pane opens when the session starts. You c
 | `/sc-pane-graph` | The pane on its Graph tab (also the **Graph** tab at the top of the pane) |
 | `/sc-pane-hooks` | The pane on its Git hooks tab (also the **Git hooks** tab at the top of the pane) |
 
-Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file. Enter in the message box commits.
+Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file; in a file the Harness tab shows, `b` back. Enter in the message box commits.
 
 ## Settings
 
@@ -78,6 +79,7 @@ This plugin runs code on your machine with your permissions. Everything it does 
 
 - `git`, in the repository of your current session, for every read and every action you press. While a pane is open it re-reads the repository every 5 seconds and after each Claude turn. Git runs with terminal prompts and editors turned off, so it never waits for input. Network operations (fetch, pull, push) talk to your own git remotes with your existing git credentials. Claude Code runs git with your repository's hooks turned off; the plugin runs them itself, as the next item describes.
 - Your repository's git hooks, only when you press a commit or push action: pre-commit and commit-msg for **Commit**, **Commit all**, **Commit and push** and **Amend**, and pre-push for **Push**, **Publish**, **Sync** and **Commit and push**. They come from the folder git uses (`core.hooksPath`, which Husky sets, or `.git/hooks`), or from the folders `hooks.paths` names in sc-pane.json. Each runs as you, in the repository's top folder, for up to 10 minutes, and does whatever its script does: Husky, lint-staged, a linter or a test suite. Folders that a repository's own sc-pane.json names run only after you say yes once. Turn hooks off with `"hooks": { "enabled": false }`. Reading hooks for the **Git hooks** tab runs none of them; on macOS and Linux it runs `sh` once to see which hook files are executable.
+- `mkdir -p .claude/skills` and `ln -s ../../.agents/skills/<name> .claude/skills/<name>` (on Windows `mkdir` and `mklink /D` through `cmd`), only when you press **Link into .claude/skills** on the Harness tab. If the system refuses the link, the pane asks before copying the skill's files instead.
 - `node <repo>/node_modules/@commitlint/cli/cli.js`, only when that file exists in your repository and no commit-msg hook runs, to check a commit message before committing. This runs the commitlint installed in your repository.
 
 **Files it reads**
@@ -85,9 +87,10 @@ This plugin runs code on your machine with your permissions. Everything it does 
 - Untracked files in your repository, when you press **✦ Generate** with nothing staged, so their content can be described.
 - `commitlint.config.*` or `.commitlintrc*` in the repository root, when generating a message.
 - The repository's hook files, `package.json` and lint-staged's config, to show on the **Git hooks** tab what each hook runs, and whether `lefthook.yml` or `.pre-commit-config.yaml` exist. It reads them at session start, after each Claude turn, while the Git hooks tab is shown, and before each commit or push.
+- For the **Harness** tab, while it is shown: what Claude Code reports it loaded (its `/context` breakdown, estimated locally, the command list, each settings file's hooks, and the plugins' and MCP servers' state), and the files behind it: `SKILL.md` files under `.claude/skills` and `.agents/skills`, `.claude/commands`, `.claude/agents` and `AGENTS.md` in the project, and `skills`, `commands` and `agents` in your Claude Code configuration folder. It reads them when you open the tab, after each Claude turn, and every 5 seconds only when one of those folders changed. Listing hooks runs none of them. **View file** reads the file you pressed.
 - `.claude/sc-pane.json` in the repository and `sc-pane.json` in your Claude Code configuration folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), when they exist. To notice changes it checks their size and time every 5 seconds while the pane is open; it reads one again only when it has changed. To find your folder it reads the `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE` environment variables.
 
-It writes two files. `.claude/sc-pane.json` in the repository, when you press **⋯ → Create config file**, and only if that file does not exist yet. And `.git/COMMIT_EDITMSG`, the file git itself uses for the message, when a commit-msg hook runs. Otherwise your repository changes only through the git commands and hooks above. Claude Code's own storage for plugins keeps your answer to running a repository's hook folders. **Copy hash** puts a commit hash on your clipboard.
+It writes two files. `.claude/sc-pane.json` in the repository, when you press **⋯ → Create config file**, and only if that file does not exist yet. And `.git/COMMIT_EDITMSG`, the file git itself uses for the message, when a commit-msg hook runs. **Link into .claude/skills** adds a link (or, after you agree, a copy) under `.claude/skills`; the Harness tab deletes and edits nothing. Otherwise your repository changes only through the git commands and hooks above. Claude Code's own storage for plugins keeps your answer to running a repository's hook folders. **Copy hash** puts a commit hash on your clipboard, and **Copy path** a file's path.
 
 **Data sent to the model**
 

@@ -4,6 +4,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { GraphCommit, GraphState } from '../../../types'
 import { refreshGitHooks } from '../../actions/gitHooks'
+import { showHarnessTab } from '../../actions/harness'
 import {
   branchAtCommit,
   checkoutDetached,
@@ -45,7 +46,12 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
     await setUi($, { tab: 'hooks' })
     await refreshGitHooks($)
   })
-  const tabs: TabActions = { showChanges: () => void setUi($, { tab: 'changes' }), showGraph: reread, showHooks }
+  const tabs: TabActions = {
+    showChanges: () => void setUi($, { tab: 'changes' }),
+    showGraph: reread,
+    showHooks,
+    showHarness: quietly(() => showHarnessTab($)),
+  }
   const topBar = (
     <TopBar kit={kit} tab="graph" actions={tabs}>
       <Button key="graph-refresh" label="↻" plain={plainOnTerminal(kit)} hotkey={shortcut(kit, 'r')} onPress={reread} />

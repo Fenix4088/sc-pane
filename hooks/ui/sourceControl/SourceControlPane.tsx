@@ -7,6 +7,7 @@ import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../ac
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
+import { showHarnessTab } from '../../actions/harness'
 import { refreshGraph } from '../../actions/graph'
 import { refreshWithSettings } from '../../actions/panes'
 import { createConfig } from '../../actions/config'
@@ -161,6 +162,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
       })()
     },
     showHooks,
+    showHarness: () => void showHarnessTab($).catch(error => setNotice($, 'error', errorText(error))),
   }
   const isGenerating = busy === GENERATING
   const toast = (

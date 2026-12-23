@@ -6,6 +6,7 @@ import type { EngineInterface } from 'claude-code'
 import type { GitHook, GitHooksState, HookRun, HookSettings } from '../../../types'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
+import { showHarnessTab } from '../../actions/harness'
 import { refreshWithSettings } from '../../actions/panes'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { ageFrom, isRunEvent, RUN_EVENTS, trustQuestion } from '../../helpers/gitHooks'
@@ -111,6 +112,7 @@ export async function drawGitHooks($: EngineInterface, kit: Kit, options: Config
       })()
     },
     showHooks: quietly(() => refreshGitHooks($)),
+    showHarness: quietly(() => showHarnessTab($)),
   }
   const topBar = (
     <TopBar kit={kit} tab="hooks" actions={tabs}>

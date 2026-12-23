@@ -5,12 +5,14 @@ import { readTab } from '../store'
 import type { ConfigOptions, Kit } from '../types'
 import { drawGitHooks } from './gitHooks/GitHooksPane'
 import { drawGraph } from './graph/GraphPane'
+import { drawHarness } from './harness/HarnessPane'
 import { drawSourceControl } from './sourceControl/SourceControlPane'
 
 export async function drawPane($: EngineInterface, kit: Kit, columns: number, options: ConfigOptions) {
   const tab = await readTab($)
   if (tab === 'graph') return drawGraph($, kit, columns)
   if (tab === 'hooks') return drawGitHooks($, kit, options)
+  if (tab === 'harness') return drawHarness($, kit)
 
   return drawSourceControl($, kit, options)
 }

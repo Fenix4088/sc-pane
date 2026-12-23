@@ -5,6 +5,7 @@ import { refPills } from '../hooks/helpers/branches'
 import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
 import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/diff'
 import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, prePushLine } from '../hooks/helpers/gitHooks'
+import { buildHarness, fileBody, formatTokens, frontmatterOf, harnessSummary, hooksFromSettings, type HarnessInput } from '../hooks/helpers/harness'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
 import { parseGraph } from '../hooks/helpers/parse'
 import {
@@ -1905,4 +1906,304 @@ test('FR-DIFF-1 FR-DIFF-4 a file opens its diff in place of the lists, steps thr
 
     await ui.unmount()
   }
+})
+
+// The Harness tab (FR-HARN-*). A folder outside any git repository holding a skill that only .agents/skills has,
+// as this repository does; the session loaded one plugin skill and an account skill.
+const WORK = '/work/app'
+const AGENTS_SKILL = `${WORK}/.agents/skills/vercel-react-best-practices/SKILL.md`
+const AGENTS_SKILL_TEXT =
+  '---\nname: vercel-react-best-practices\ndescription: React and Next.js performance guidelines.\n---\n\n# React best practices\n\nKeep bundles small.\n'
+const HARNESS_FILES: Record<string, string> = {
+  [AGENTS_SKILL]: AGENTS_SKILL_TEXT,
+  [`${WORK}/.claude/commands/ship.md`]: '---\ndescription: Ship the branch\n---\nRun the checks, then push.\n',
+}
+
+function harnessInput(change: Partial<HarnessInput> = {}): HarnessInput {
+  return {
+    root: WORK,
+    home: HOME,
+    breakdown: {
+      skills: [
+        { name: 'grilling', source: 'syncedSkills', tokens: 210 },
+        { name: 'opensky-core:uncanny', source: 'plugin', pluginName: 'opensky-core', tokens: 320 },
+        { name: 'update-config', source: 'built-in', tokens: 90 },
+      ],
+      agents: [{ agentType: 'reviewer', source: 'projectSettings', tokens: 150 }],
+      memoryFiles: [
+        { path: `${WORK}/CLAUDE.md`, type: 'Project', tokens: 1100 },
+        { path: `${HOME}/.claude/projects/app/memory/MEMORY.md`, type: 'AutoMem', tokens: 40 },
+      ],
+      mcpTools: [{ name: 'notion-search', serverName: 'notion', tokens: 400, isLoaded: true }],
+      listing: { included: 3, total: 3 },
+    },
+    commands: [
+      { name: 'ship', description: 'Ship the branch', source: 'user' },
+      { name: 'sc-pane', description: 'Open the pane', source: 'plugin', plugin: 'sc-pane' },
+      { name: 'grilling', description: 'Grill a plan', source: 'user' },
+      { name: 'help', description: 'Help', source: 'builtin' },
+    ],
+    disk: [
+      { kind: 'skill', scope: 'agents', name: 'vercel-react-best-practices', path: AGENTS_SKILL, description: 'React and Next.js performance guidelines.' },
+      { kind: 'command', scope: 'project', name: 'ship', path: `${WORK}/.claude/commands/ship.md`, description: 'Ship the branch' },
+      { kind: 'agent', scope: 'project', name: 'reviewer', path: `${WORK}/.claude/agents/reviewer.md`, description: 'Reviews a diff' },
+      { kind: 'agent', scope: 'user', name: 'old-helper', path: `${HOME}/.claude/agents/old-helper.md`, description: '' },
+    ],
+    agentsMd: `${WORK}/AGENTS.md`,
+    plugins: [{ name: 'opensky-core', scope: 'user', state: 'enabled' }],
+    servers: [
+      { name: 'notion', scope: 'user', state: 'connected' },
+      { name: 'telegram', scope: 'user', state: 'failed' },
+    ],
+    hooks: [],
+    skillPaths: {},
+    linked: [],
+    ...change,
+  }
+}
+
+test('FR-HARN-2 FR-HARN-4 the harness matches what the session loaded to the files on disk', () => {
+  expect(frontmatterOf(AGENTS_SKILL_TEXT).fields).toEqual({ name: 'vercel-react-best-practices', description: 'React and Next.js performance guidelines.' })
+  expect(frontmatterOf('---\ndescription: >\n  Two\n  lines\n---\nBody').fields.description).toBe('Two lines')
+  expect(frontmatterOf('# No frontmatter').body).toBe('# No frontmatter')
+  expect([formatTokens(40), formatTokens(210), formatTokens(14_600)]).toEqual(['40', '0.2k', '14.6k'])
+
+  const harness = buildHarness(harnessInput())
+  const names = (kind: string) => harness.items.filter(one => one.kind === kind).map(one => `${one.name} ${one.source}${one.isLoaded === false ? ' not loaded' : ''}`)
+  // Built-in skills and commands are left out; a skill shows only under Skills; loaded items come before the rest.
+  expect(names('skill')).toEqual(['grilling account', 'uncanny plugin', 'vercel-react-best-practices project not loaded'])
+  expect(names('command')).toEqual(['/ship project', '/sc-pane plugin'])
+  expect(names('agent')).toEqual(['reviewer project', 'old-helper user not loaded'])
+  expect(names('instruction')).toEqual(['CLAUDE.md project', '~/.claude/projects/app/memory/MEMORY.md auto', 'AGENTS.md project not loaded'])
+
+  const agentsSkill = harness.items.find(one => one.name === 'vercel-react-best-practices')
+  expect(agentsSkill?.reason).toBe("Not loaded: it's only in .agents/skills, and Claude Code reads skills from .claude/skills.")
+  expect(agentsSkill?.isLinkable).toBe(true)
+  expect(agentsSkill?.shownPath).toBe('.agents/skills/vercel-react-best-practices/SKILL.md')
+  expect(harness.items.find(one => one.name === 'AGENTS.md')?.reason).toBe('Not loaded: nothing imports AGENTS.md, and Claude Code reads CLAUDE.md.')
+  // A plugin's skill has no path until `skill.prompt` gives one (FR-HARN-7).
+  expect(harness.items.find(one => one.name === 'uncanny')?.path).toBeNull()
+  expect(buildHarness(harnessInput({ skillPaths: { 'opensky-core:uncanny': '/plugins/uncanny/SKILL.md' } })).items.find(one => one.name === 'uncanny')?.path).toBe('/plugins/uncanny/SKILL.md')
+  expect(harness.plugins).toEqual([{ name: 'opensky-core', scope: 'user', state: 'enabled', skills: 1, commands: 0, agents: 0, tokens: 320 }])
+  expect(harness.servers[0]?.tools).toEqual([{ name: 'notion-search', tokens: 400, isLoaded: true }])
+
+  // Linked this session: no longer linkable, and it says when it loads (FR-HARN-9).
+  const linked = buildHarness(harnessInput({ linked: ['vercel-react-best-practices'] })).items.find(one => one.name === 'vercel-react-best-practices')
+  expect(linked?.isLinkable).toBe(false)
+  expect(linked?.reason).toMatch(/^Loads next session/)
+  // With no breakdown the tab cannot tell what is loaded, so files found are not marked either way.
+  const unknown = buildHarness(harnessInput({ breakdown: null, commands: null }))
+  expect(unknown.hasBreakdown).toBe(false)
+  expect(unknown.items.find(one => one.name === '/ship')?.isLoaded).toBeNull()
+
+  // Element keys come from ids, so a repeated id is made unique (NFR-4).
+  const twice = buildHarness(harnessInput({ commands: [{ name: 'x', description: '', source: 'plugin', plugin: 'p' }, { name: 'x', description: '', source: 'plugin', plugin: 'p' }] }))
+  const ids = twice.items.map(one => one.id)
+  expect(new Set(ids).size).toBe(ids.length)
+
+  // View file leaves the frontmatter out and cuts at a line (FR-HARN-6).
+  expect(fileBody(AGENTS_SKILL_TEXT, 1000)).toEqual({ text: '# React best practices\n\nKeep bundles small.', lines: 3, isCut: false })
+  expect(fileBody('one\ntwo\nthree\n', 9)).toEqual({ text: 'one\ntwo', lines: 2, isCut: true })
+})
+
+test('FR-HARN-3 FR-HARN-4 the summary leaves out zero counts and warns; hooks come from each settings file', () => {
+  const hooks = hooksFromSettings(
+    { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './guard.sh', timeout: 30 }] }], Stop: [{ hooks: [{ type: 'prompt' }] }] } },
+    'project',
+    `${WORK}/.claude/settings.json`,
+  )
+  expect(hooks).toEqual([
+    { id: 'project:PreToolUse:0:0', event: 'PreToolUse', matcher: 'Bash', command: './guard.sh', timeout: 30, source: 'project', file: `${WORK}/.claude/settings.json` },
+  ])
+  expect(hooksFromSettings({ hooks: 'nonsense' }, 'user', 'x')).toEqual([])
+
+  const harness = buildHarness(harnessInput({ hooks }))
+  const summary = harnessSummary(harness)
+  // 2 loaded skills, 2 commands, 1 agent; tokens of the loaded items and MCP tools.
+  expect(summary.summary).toBe('● 2 skills · 2 commands · 1 agent · 1 hook · 2.2k tokens')
+  expect(summary.warnings).toEqual(['1 skill on disk is not loaded.', '1 MCP server failed.'])
+  expect(summary.note).toBeNull()
+
+  const budget = harnessSummary({ ...harness, listing: { included: 1, total: 3 } })
+  expect(budget.warnings).toContain("2 skills are over the listing budget: Claude doesn't see their descriptions.")
+  const nothingOwn = buildHarness(harnessInput({ disk: [], agentsMd: null, commands: [], hooks: [], breakdown: { ...harnessInput().breakdown!, agents: [], memoryFiles: [] } }))
+  expect(harnessSummary(nothingOwn).note).toBe('This folder has nothing of its own for Claude Code. Everything here comes from you and your plugins.')
+  expect(harnessSummary({ ...nothingOwn, hasBreakdown: false }).note).toMatch(/^Claude Code didn't say what it loaded/)
+})
+
+type HarnessFake = { refuseLink?: boolean; copied: string[]; copies: [string, string][]; runs: string[][] }
+
+// The engine calls the Harness tab reads (FR-HARN-2), answered as a session outside any git repository would.
+function harnessEngine(on: On, fake: HarnessFake) {
+  configFiles(on, HARNESS_FILES)
+  const input = harnessInput()
+  on('session.cwd', async () => ({ value: WORK }))
+  on('session.usage', async () => ({
+    value: {
+      startedAt: 0,
+      rateLimits: [],
+      context: {
+        window: 200_000,
+        breakdown: {
+          memoryFiles: [{ path: `${WORK}/CLAUDE.md`, type: 'Project', tokens: 1100 }],
+          agents: [],
+          mcpTools: input.breakdown?.mcpTools ?? [],
+          skills: { totalSkills: 2, includedSkills: 2, tokens: 530, skillFrontmatter: input.breakdown?.skills ?? [] },
+        },
+      },
+    } as never,
+  }))
+  on('command.list', async () => ({ value: [...(input.commands ?? [])] as never }))
+  on('settings.read', async (_$, e) => ({
+    value: (e.source === 'project'
+      ? { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './guard.sh' }] }] } }
+      : {}) as never,
+  }))
+  on('state.get', async (_$, e, next) => {
+    const ref = e as { plugin?: string; key?: string }
+    if (ref.plugin === 'engine' && ref.key === 'plugins') return { value: { value: input.plugins, version: 1 } as never }
+    if (ref.plugin === 'engine' && ref.key === 'servers') return { value: { value: input.servers, version: 1 } as never }
+
+    return next(e)
+  })
+  on('ui.copy', async (_$, e) => {
+    fake.copied.push(e.text)
+    return { value: { isCopied: true } as never }
+  })
+  on('fs.copy', async (_$, e) => {
+    fake.copies.push([e.from, e.to])
+    return { value: undefined }
+  })
+  // No git repository here; `mkdir` and `ln` answer as the system would, `ln` refused when asked.
+  on('process.run', async (_$, e) => {
+    fake.runs.push([...e.argv])
+    if (e.argv[0] === 'git') return fail('fatal: not a git repository')
+    if (e.argv[0] === 'ln' && fake.refuseLink) return fail('ln: Operation not permitted')
+
+    return ok('')
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+}
+
+async function openHarness($: { command: { run: (args: never) => Promise<unknown> } }) {
+  await $.command.run({ command: 'sc-pane', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } } as never)
+}
+
+test('FR-HARN-1 FR-HARN-5 FR-HARN-8 FR-HARN-9 outside a git repo the Harness tab lists the session, and Link makes the relative link', async ($, on) => {
+  const fake: HarnessFake = { copied: [], copies: [], runs: [] }
+  harnessEngine(on, fake)
+  await openHarness($)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // The other tabs need a repository; the tabs stay, and Harness works here (FR-PANE-3).
+    expect(await ui.find({ text: /This folder is not a git repository/ })).toBeDefined()
+    await ui.press({ key: 'tab-harness' })
+    expect(await ui.find({ key: 'harness-refresh' })).toBeDefined()
+    expect(await ui.find({ text: /^● 2 skills · 2 commands · 1 hook · / })).toBeDefined()
+    expect(await ui.find({ text: /^1 skill on disk is not loaded\.$/ })).toBeDefined()
+    expect(await ui.find({ text: /^1 MCP server failed\.$/ })).toBeDefined()
+    // Every section starts closed.
+    expect((await ui.find({ key: 'toggle:harness-skills' }))?.props.label).toBe('▸ SKILLS')
+    expect((await ui.find({ key: 'toggle:harness-hooks' }))?.props.label).toBe('▸ CLAUDE CODE HOOKS')
+    expect(await ui.find({ key: 'harness-item:skill:account::grilling' })).toBeUndefined()
+
+    await ui.press({ key: 'toggle:harness-skills' })
+    expect((await ui.find({ key: 'toggle:harness-skills' }))?.props.label).toBe('SKILLS')
+    expect(await ui.find({ key: 'harness-item:skill:account::grilling' })).toBeDefined()
+    expect(await ui.find({ text: /^Plugin: opensky-core$/ })).toBeDefined()
+    expect(await ui.find({ text: /^Not loaded$/ })).toBeDefined()
+
+    await ui.press({ key: 'harness-item:skill:project::vercel-react-best-practices' })
+    expect(await ui.find({ text: /^Not loaded: it's only in \.agents\/skills/ })).toBeDefined()
+    expect(await ui.find({ text: /^\.agents\/skills\/vercel-react-best-practices\/SKILL\.md$/ })).toBeDefined()
+    expect((await ui.find({ key: 'harness-link' }))?.props.label).toBe('Link into .claude/skills')
+    // Pressing the row again closes it.
+    await ui.press({ key: 'harness-item:skill:project::vercel-react-best-practices' })
+    expect(await ui.find({ key: 'harness-link' })).toBeUndefined()
+    await ui.press({ key: 'toggle:harness-skills' })
+    // Pane state outlives a mount: the next surface starts on Source Control again.
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+
+  // Link: .claude/skills made, then the relative link, from the folder scanned.
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-harness' })
+  await ui.press({ key: 'toggle:harness-skills' })
+  await ui.press({ key: 'harness-item:skill:project::vercel-react-best-practices' })
+  await ui.press({ key: 'harness-link' })
+  expect(fake.runs.filter(argv => argv[0] !== 'git')).toEqual([
+    ['mkdir', '-p', '.claude/skills'],
+    ['ln', '-s', '../../.agents/skills/vercel-react-best-practices', '.claude/skills/vercel-react-best-practices'],
+  ])
+  // No /reload-skills in this session: it loads in the next one, and the row says so.
+  expect(await ui.find({ text: /^Linked vercel-react-best-practices\. It loads in your next session\.$/ })).toBeDefined()
+  expect(await ui.find({ text: /^Loads next session$/ })).toBeDefined()
+  expect(await ui.find({ text: /^1 skill on disk is not loaded\.$/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('FR-HARN-8 a refused link offers a copy, which copies the skill file by file after the question', async ($, on) => {
+  const fake: HarnessFake = { refuseLink: true, copied: [], copies: [], runs: [] }
+  harnessEngine(on, fake)
+  await openHarness($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-harness' })
+  await ui.press({ key: 'toggle:harness-skills' })
+  await ui.press({ key: 'harness-item:skill:project::vercel-react-best-practices' })
+  await ui.press({ key: 'harness-link' })
+  expect(await ui.find({ text: /^Copy vercel-react-best-practices into \.claude\/skills instead\? The copy won't follow updates/ })).toBeDefined()
+  expect(fake.copies).toEqual([])
+  await ui.press({ key: 'harness-link-copy' })
+  expect(fake.copies).toEqual([[AGENTS_SKILL, `${WORK}/.claude/skills/vercel-react-best-practices/SKILL.md`]])
+  expect(await ui.find({ text: /^Copied vercel-react-best-practices\. It loads in your next session\.$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('FR-HARN-6 FR-HARN-7 FR-HARN-11 View file draws the file, Copy path copies, plugin items say why they cannot, and reading runs no hook', async ($, on) => {
+  const fake: HarnessFake = { copied: [], copies: [], runs: [] }
+  harnessEngine(on, fake)
+  await openHarness($)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-harness' })
+    await ui.press({ key: 'toggle:harness-commands' })
+    await ui.press({ key: 'harness-item:command:project::ship' })
+    expect(await ui.find({ text: /^Ship the branch$/ })).toBeDefined()
+    await ui.press({ key: 'harness-copy' })
+    expect(fake.copied.at(-1)).toBe(`${WORK}/.claude/commands/ship.md`)
+    expect((await ui.find({ key: 'harness-copy' }))?.props.label).toBe('Copied')
+
+    await ui.press({ key: 'harness-view' })
+    expect((await ui.find({ key: 'harness-file-text' }))?.props.text).toBe('Run the checks, then push.')
+    expect(await ui.find({ text: /^Read-only here: ask Claude to change it\.$/ })).toBeDefined()
+    expect(await ui.find({ key: 'toggle:harness-commands' })).toBeUndefined()
+    await ui.press({ key: 'harness-back' })
+    expect(await ui.find({ key: 'harness-file-text' })).toBeUndefined()
+
+    // A plugin's command: no path, so both buttons are dimmed and say why.
+    await ui.press({ key: 'harness-item:command:plugin:sc-pane:sc-pane' })
+    expect((await ui.find({ key: 'harness-view' }))?.props.dimColor).toBe(true)
+    await ui.press({ key: 'harness-view' })
+    expect(await ui.find({ text: /^Claude Code doesn't tell the pane where a plugin's files are\.$/ })).toBeDefined()
+    await ui.press({ key: 'dismiss' })
+    await ui.press({ key: 'harness-item:command:plugin:sc-pane:sc-pane' })
+    await ui.press({ key: 'toggle:harness-commands' })
+
+    // Hooks by settings file, with the note on plugin hooks; listing them runs none.
+    await ui.press({ key: 'toggle:harness-hooks' })
+    expect(await ui.find({ key: 'harness-hook:project:PreToolUse:0:0' })).toBeDefined()
+    expect(await ui.find({ text: /^\.\/guard\.sh$/ })).toBeDefined()
+    expect(await ui.find({ text: /^Hooks that plugins add aren't shown/ })).toBeDefined()
+    await ui.press({ key: 'toggle:harness-hooks' })
+
+    await ui.press({ key: 'toggle:harness-servers' })
+    expect(await ui.find({ text: /^Failed$/ })).toBeDefined()
+    await ui.press({ key: 'toggle:harness-servers' })
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+  expect(fake.runs.filter(argv => argv[0] !== 'git')).toEqual([])
 })

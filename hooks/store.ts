@@ -4,8 +4,21 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { ConfigState, Draft, FileDiff, GitHooksState, GraphState, HookRun, Notice, PaneUi, Prompt, Repo } from '../types'
-import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, PANE_UI_START, TRUST_KEY } from './constants'
+import type {
+  ConfigState,
+  Draft,
+  FileDiff,
+  GitHooksState,
+  GraphState,
+  HarnessFile,
+  HarnessState,
+  HookRun,
+  Notice,
+  PaneUi,
+  Prompt,
+  Repo,
+} from '../types'
+import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, HARNESS_START, PANE_UI_START, TRUST_KEY } from './constants'
 import { DEFAULT_SETTINGS } from './helpers/config'
 import { errorText } from './helpers/text'
 import { isCurrentRepo, readRepo } from './repo'
@@ -19,6 +32,8 @@ const diffState = atom({ plugin: 'sc-pane', key: 'diff' } as const, null)
 const graphState = atom({ plugin: 'sc-pane', key: 'graph' } as const, GRAPH_START)
 const configState = atom({ plugin: 'sc-pane', key: 'config' } as const, CONFIG_START)
 const gitHooksState = atom({ plugin: 'sc-pane', key: 'gitHooks' } as const, GIT_HOOKS_START)
+const harnessState = atom({ plugin: 'sc-pane', key: 'harness' } as const, HARNESS_START)
+const harnessFileState = atom({ plugin: 'sc-pane', key: 'harnessFile' } as const, null)
 
 // `stored` is whatever was saved, `repo` the same only when it has the current shape.
 export type PaneView = {
@@ -248,4 +263,105 @@ export async function readHookTrust($: EngineInterface, root: string, folders: r
 export async function writeHookTrust($: EngineInterface, root: string, folders: readonly string[], isAllowed: boolean | null) {
   const answer: TrustAnswer | null = isAllowed === null ? null : { folders: [...folders], isAllowed }
   await $.store.set(`${TRUST_KEY}${root}`, answer)
+}
+
+// Everything the Harness tab draws from, in one read (FR-HARN-*).
+export type HarnessView = {
+  busy: string | null
+  notice: Notice | null
+  ui: PaneUi
+  harness: HarnessState
+  file: HarnessFile | null
+}
+
+export async function readHarnessView($: EngineInterface): Promise<HarnessView> {
+  const busy = await read($, busyState)
+  const notice = await read($, noticeState)
+  const saved: Partial<PaneUi> = await read($, uiState)
+  const harness = await readHarnessState($)
+  const file = await readHarnessFile($)
+
+  return { busy, notice, ui: { ...PANE_UI_START, ...saved }, harness, file }
+}
+
+// The last read of the harness; a value saved by an earlier version is merged over the defaults.
+export async function readHarnessState($: EngineInterface): Promise<HarnessState> {
+  const saved: Partial<HarnessState> | null = await read($, harnessState)
+
+  return { ...HARNESS_START, ...saved }
+}
+
+// What a read writes: everything but the open row, the copied path and what this session learnt, which it keeps.
+export type HarnessRead = Omit<HarnessState, 'open' | 'copied' | 'skillPaths' | 'linked'>
+
+// Writes a read only when it changed, so the 5 s tick redraws nothing for nothing (FR-HARN-10).
+export async function writeHarnessRead($: EngineInterface, next: HarnessRead) {
+  const current = await readHarnessState($)
+  const merged: HarnessState = { ...current, ...next }
+  if (JSON.stringify(merged) !== JSON.stringify(current)) await update($, harnessState, state => ({ ...HARNESS_START, ...state, ...next }))
+}
+
+export async function editHarness($: EngineInterface, change: (state: HarnessState) => Partial<HarnessState>) {
+  await update($, harnessState, state => {
+    const whole = { ...HARNESS_START, ...state }
+
+    return { ...whole, ...change(whole) }
+  })
+}
+
+// The file View file shows (FR-HARN-6), or null for the lists. A value without the fields this version reads
+// counts as none.
+export async function readHarnessFile($: EngineInterface): Promise<HarnessFile | null> {
+  const saved: Partial<HarnessFile> | null = await read($, harnessFileState)
+  if (!saved || typeof saved.path !== 'string' || typeof saved.id !== 'string') return null
+
+  return {
+    name: '',
+    label: '',
+    tokens: null,
+    shownPath: saved.path,
+    description: '',
+    text: null,
+    note: null,
+    isCut: false,
+    lines: 0,
+    ...saved,
+    id: saved.id,
+    path: saved.path,
+  }
+}
+
+export async function setHarnessFile($: EngineInterface, next: HarnessFile | null) {
+  await update($, harnessFileState, () => next)
+}
+
+// Changes the shown file only while it still shows `id`, and only when the change is new.
+export async function editHarnessFile($: EngineInterface, id: string, change: Partial<HarnessFile>) {
+  const shown = await readHarnessFile($)
+  if (!shown || shown.id !== id) return
+  const next = { ...shown, ...change }
+  if (JSON.stringify(next) !== JSON.stringify(shown)) {
+    await update($, harnessFileState, file => (file && file.id === id ? next : file))
+  }
+}
+
+// The plugins and MCP servers the engine reports for the session (FR-HARN-2); none when it cannot say.
+export async function readEnginePlugins($: EngineInterface): Promise<{ name: string; scope: string; state: string }[]> {
+  try {
+    const { value } = await $.state.get({ plugin: 'engine', key: 'plugins' })
+
+    return Array.isArray(value) ? value : []
+  } catch {
+    return []
+  }
+}
+
+export async function readEngineServers($: EngineInterface): Promise<{ name: string; scope: string; state: string }[]> {
+  try {
+    const { value } = await $.state.get({ plugin: 'engine', key: 'servers' })
+
+    return Array.isArray(value) ? value : []
+  } catch {
+    return []
+  }
 }

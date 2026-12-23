@@ -1,25 +1,27 @@
-// Components both tabs use. Components never receive `$` (the validator refuses `$` in props):
+// Components the tabs share. Components never receive `$` (the validator refuses `$` in props):
 // they get data, the element kit and ready-made handlers from the container that draws them.
 import type { Notice, PaneUi } from '../../types'
 import { MENU_GROUND, RULE, TINT, TONE } from '../constants'
 import { menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
-export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress }
+export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress; showHarness: OnPress }
 
-// The top bar: the three tabs on the left, the tab's own buttons on the right (FR-PANE-2, FR-PANE-4).
+// The top bar: the four tabs on the left, wrapping onto a second line when they don't fit, and the tab's own
+// buttons on the right, on the first line (FR-PANE-2, FR-PANE-4).
 export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabActions; children?: JSX.Children }) {
   const { Box } = props.kit
   const { tab, actions } = props
 
   return (
-    <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-      <Box flexDirection="row" gap="xs" alignItems="center">
+    <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start" gap="sm">
+      <Box flexDirection="row" flexWrap="wrap" flexShrink={1} gap="xs" alignItems="center">
         <Tab kit={props.kit} id="changes" label="Source Control" isCurrent={tab === 'changes'} onPress={actions.showChanges} />
         <Tab kit={props.kit} id="graph" label="Graph" isCurrent={tab === 'graph'} onPress={actions.showGraph} />
         <Tab kit={props.kit} id="hooks" label="Git hooks" isCurrent={tab === 'hooks'} onPress={actions.showHooks} />
+        <Tab kit={props.kit} id="harness" label="Harness" isCurrent={tab === 'harness'} onPress={actions.showHarness} />
       </Box>
-      <Box flexDirection="row" gap="xs" alignItems="center">
+      <Box flexDirection="row" flexShrink={0} gap="xs" alignItems="center">
         {props.children}
       </Box>
     </Box>

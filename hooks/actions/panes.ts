@@ -8,8 +8,9 @@ import type { ConfigOptions } from '../types'
 import { refreshDiff } from './diff'
 import { refreshGitHooks } from './gitHooks'
 import { refreshGraph } from './graph'
+import { refreshHarnessAll, refreshHarnessIfChanged } from './harness'
 
-// One pane with three tabs, Source Control, Graph and Git hooks (FR-PANE-1, FR-PANE-2).
+// One pane with four tabs, Source Control, Graph, Git hooks and Harness (FR-PANE-1, FR-PANE-2).
 export async function openPane($: EngineInterface, tab: PaneUi['tab'] = 'changes') {
   await setUi($, { tab })
   return $.ui.open({ id: PANE, title: TITLE })
@@ -67,6 +68,7 @@ export async function refreshOpenPanes($: EngineInterface, options: ConfigOption
   if (tab === 'changes') await refreshDiff($)
   if (tab === 'graph') await refreshGraph($)
   if (tab === 'hooks') await refreshGitHooks($)
+  if (tab === 'harness') await refreshHarnessIfChanged($)
 }
 
 // After Claude's turn: the files may have changed under the pane.
@@ -79,4 +81,7 @@ export async function refreshAfterTurn($: EngineInterface, options: ConfigOption
   if (repo) await refreshGitHooks($).catch(() => undefined)
   // Claude may have edited, staged or committed the file the diff view shows.
   if (repo) await refreshDiff($).catch(() => undefined)
+  // Claude may have added a skill, a command or a hook (FR-HARN-10).
+  const isHarnessShown = (await isPaneOpen($).catch(() => false)) && (await readTab($)) === 'harness'
+  if (isHarnessShown) await refreshHarnessAll($).catch(() => undefined)
 }

@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Settings } from '../types'
 import { REPO_CONFIG, USER_CONFIG } from './constants'
+import { claudeFolder, fileStamp, NO_FILE } from './files'
 import { type ConfigLayer, parseConfig, resolveSettings } from './helpers/config'
 import { errorText } from './helpers/text'
 import { readConfigState, setConfigState, setNotice } from './store'
@@ -13,38 +14,14 @@ import type { ConfigOptions } from './types'
 // `fresh`: the problems not reported before, so each is reported once after its file changes.
 export type LoadedSettings = { settings: Settings; problems: string[]; fresh: string[] }
 
-const NO_FILE = 'none'
 // Part of the stamps, so settings saved by a version that resolved fewer keys (before `hooks`) are resolved again.
 const SETTINGS_SHAPE = 2
 
-function trimSlash(path: string): string {
-  return path.replace(/[\\/]+$/, '')
-}
-
-// `CLAUDE_CONFIG_DIR` when set, else `.claude` in the home folder (`USERPROFILE` on Windows when `HOME` is unset).
+// The user's sc-pane.json, in Claude Code's own folder.
 async function userConfigPath($: EngineInterface): Promise<string | null> {
-  try {
-    const configDir = await $.env.get('CLAUDE_CONFIG_DIR')
-    if (configDir) return `${trimSlash(configDir)}/${USER_CONFIG}`
-    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+  const folder = await claudeFolder($)
 
-    return home ? `${trimSlash(home)}/.claude/${USER_CONFIG}` : null
-  } catch {
-    return null
-  }
-}
-
-// A file's size and time, so an unchanged file is not read again; any failure counts as no file.
-async function stampOf($: EngineInterface, path: string | null): Promise<string> {
-  if (!path) return NO_FILE
-  try {
-    if (!(await $.fs.exists(path))) return NO_FILE
-    const stat = await $.fs.stat(path)
-
-    return stat.kind === 'file' ? `${stat.mtimeMs}:${stat.size}` : NO_FILE
-  } catch {
-    return NO_FILE
-  }
+  return folder ? `${folder}/${USER_CONFIG}` : null
 }
 
 export function problemText(problems: readonly string[]): string {
@@ -55,8 +32,8 @@ export function problemText(problems: readonly string[]): string {
 export async function loadSettings($: EngineInterface, root: string, options: ConfigOptions): Promise<LoadedSettings> {
   const repoPath = `${root}/${REPO_CONFIG}`
   const userPath = await userConfigPath($)
-  const userStamp = await stampOf($, userPath)
-  const repoStamp = await stampOf($, repoPath)
+  const userStamp = await fileStamp($, userPath)
+  const repoStamp = await fileStamp($, repoPath)
   const stamps = JSON.stringify([SETTINGS_SHAPE, root, options, userPath, userStamp, repoStamp])
 
   const saved = await readConfigState($)

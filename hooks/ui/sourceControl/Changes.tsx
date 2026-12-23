@@ -1,12 +1,12 @@
 // STAGED and CHANGES, as a list or as a folder tree, with their row actions (FR-CHG-1 to 4); the clean-tree
 // state when there are none (FR-CHG-5). Pressing a file opens its diff (FR-DIFF-1).
 import type { FileChange } from '../../../types'
-import { CLEAN_TEXT, CLEAN_TITLE, ICON, LIST_LIMIT, TONE } from '../../constants'
+import { CLEAN_TEXT, CLEAN_TITLE, GAP, ICON, LIST_LIMIT, ROW_HEIGHT, TONE } from '../../constants'
 import { printable, shortDir, splitPath } from '../../helpers/text'
 import { fileTree } from '../../helpers/tree'
-import { codeColor, discardFace, plainOnTerminal } from '../../helpers/view'
+import { codeColor, discardFace, listGap, plainOnTerminal } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { CountPill, HoverActions, Icon, IconButton, PressRow } from '../common'
+import { Caption, CountPill, HoverActions, Icon, IconButton, PressRow } from '../common'
 import { SectionHeader } from './SectionHeader'
 
 type FileKind = 'staged' | 'changes'
@@ -36,10 +36,11 @@ export function Changes(props: Props) {
   const { Box } = props.kit
   const { staged, unstaged, collapsed, actions } = props
 
+  // The two sections stand as far apart as the tab's other areas on a desktop; each heading has room under it.
   return (
-    <Box flexDirection="column" gap="sm">
+    <Box flexDirection="column" gap={props.kit.isDesktop ? GAP.area : 'sm'}>
       {staged.length > 0 && (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={listGap(props.kit)}>
           <SectionHeader
             kit={props.kit}
             id="staged"
@@ -53,7 +54,7 @@ export function Changes(props: Props) {
         </Box>
       )}
       {unstaged.length > 0 && (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap={listGap(props.kit)}>
           <SectionHeader
             kit={props.kit}
             id="changes"
@@ -82,6 +83,9 @@ function FileList(props: Props & { kind: FileKind; files: FileChange[] }) {
 
   const shown = files.slice(0, LIST_LIMIT)
   const isFolderOpen = (dir: string) => !collapsed.includes(`${kind}:dir:${dir}`)
+  // In list view a desktop row starts where every list's row does, the room of its highlight in; the terminal's is
+  // set in under its heading.
+  const inset = props.kit.isDesktop ? 1 : 2
 
   return (
     <Box flexDirection="column">
@@ -100,9 +104,9 @@ function FileList(props: Props & { kind: FileKind; files: FileChange[] }) {
               <FileRow {...props} index={index} file={row.file} indent={2 * Math.max(1, row.depth)} showDir={false} />
             ),
           )
-        : shown.map((file, index) => <FileRow {...props} index={index} file={file} indent={2} showDir />)}
+        : shown.map((file, index) => <FileRow {...props} index={index} file={file} indent={inset} showDir />)}
       {files.length > LIST_LIMIT && (
-        <Box paddingLeft={2}>
+        <Box paddingLeft={props.isTree ? 2 : inset}>
           <Text size="footnote" dimColor>
             …and {files.length - LIST_LIMIT} more
           </Text>
@@ -112,7 +116,8 @@ function FileList(props: Props & { kind: FileKind; files: FileChange[] }) {
   )
 }
 
-// Tree view: ▾/▸, the folder icon, its name and how many changed files it holds; + or − stages the whole folder.
+// Tree view: ▾/▸, the folder icon, its name and how many changed files it holds; + or − stages the whole folder. On a
+// desktop the row is as high as the file rows around it.
 function FolderRow(
   props: Props & { kind: FileKind; dir: string; label: string; count: number; depth: number; isOpen: boolean },
 ) {
@@ -120,7 +125,14 @@ function FolderRow(
   const { kind, dir, actions } = props
 
   return (
-    <Box key={`folder:${kind}:${dir}`} flexDirection="row" gap="sm" alignItems="center" paddingLeft={2 * props.depth}>
+    <Box
+      key={`folder:${kind}:${dir}`}
+      flexDirection="row"
+      gap="sm"
+      alignItems="center"
+      height={props.kit.isDesktop ? ROW_HEIGHT : undefined}
+      paddingLeft={2 * props.depth}
+    >
       <IconButton
         kit={props.kit}
         id={`toggle:${kind}:dir:${dir}`}
@@ -190,7 +202,7 @@ function FileRow(props: Props & { kind: FileKind; index: number; file: FileChang
       }
       aside={<LineCounts kit={kit} file={file} />}
     >
-      <Text color={codeColor(file.code)} weight="bold" mono>
+      <Text size="caption" color={codeColor(file.code)} weight="bold" mono>
         {file.code}
       </Text>
       <Box flexShrink={1}>
@@ -216,12 +228,12 @@ export function LineCounts(props: { kit: Kit; file: FileChange }) {
   return (
     <Box flexDirection="row" gap="xs" flexShrink={0}>
       {added ? (
-        <Text size="footnote" mono color="success">
+        <Text size="caption" mono color="success">
           {`+${added}`}
         </Text>
       ) : null}
       {removed ? (
-        <Text size="footnote" mono color="error">
+        <Text size="caption" mono color="error">
           {`−${removed}`}
         </Text>
       ) : null}
@@ -243,11 +255,9 @@ export function CleanTree(props: { kit: Kit; isCompact: boolean }) {
   )
 
   return (
-    <Box flexDirection="column" gap="sm">
-      <Box flexDirection="row" gap="sm" alignItems="center">
-        <Text size="caption" weight="semibold" dimColor>
-          CHANGES
-        </Text>
+    <Box flexDirection="column" gap={listGap(kit)}>
+      <Box flexDirection="row" gap={kit.isDesktop ? 'xs' : 'sm'} alignItems="center" height={kit.isDesktop ? 1 : undefined}>
+        <Caption kit={kit}>CHANGES</Caption>
         <CountPill kit={kit} count={0} />
       </Box>
       {props.isCompact ? (

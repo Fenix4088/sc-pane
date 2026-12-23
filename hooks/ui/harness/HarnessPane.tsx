@@ -16,7 +16,7 @@ import {
   toggleHarnessItem,
   viewHarnessFile,
 } from '../../actions/harness'
-import { HARNESS_SECTIONS, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, ROUNDED, TINT } from '../../constants'
+import { GAP, HARNESS_SECTIONS, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, ROUNDED, TINT } from '../../constants'
 import {
   formatTokens,
   harnessSummary,
@@ -28,7 +28,7 @@ import {
   sourceLabel,
 } from '../../helpers/harness'
 import { errorText } from '../../helpers/text'
-import { plainOnTerminal } from '../../helpers/view'
+import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
 import { clearNotice, readHarnessView, run, setNotice, setUi } from '../../store'
 import type { Kit, OnPress } from '../../types'
 import { BackButton, ConfirmCard, IconButton, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
@@ -132,7 +132,7 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
     )
 
     return (
-      <Box key={`harness-group:${section.id}`} flexDirection="column" gap="sm">
+      <Box key={`harness-group:${section.id}`} flexDirection="column" gap={listGap(kit)}>
         <SectionHeader kit={kit} id={section.id} title={section.title} count={count} isOpen={isOpen(section.id)} onToggle={toggle(section.id)} />
         {body}
       </Box>
@@ -140,7 +140,7 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
   })
 
   return (
-    <Box flexDirection="column" gap="lg">
+    <Box flexDirection="column" gap={GAP.area}>
       {topBar}
       <StateLine kit={kit} summary={summary.summary} note={summary.note} warnings={summary.warnings} problems={harness.problems} />
       {toast}
@@ -155,18 +155,19 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
           onCancel={() => void setUi($, { confirm: null })}
         />
       )}
-      <Box flexDirection="column" gap="md">
+      <Box flexDirection="column" gap={sectionGap(kit)}>
         {sections}
       </Box>
     </Box>
   )
 }
 
+// The lines under the top bar, one block of text: the summary, a note, what needs attention in amber (FR-HARN-3).
 function StateLine(props: { kit: Kit; summary: string; note: string | null; warnings: string[]; problems: string[] }) {
   const { Box, Text } = props.kit
 
   return (
-    <Box flexDirection="column" gap="xs">
+    <Box flexDirection="column" gap={tightGap(props.kit)}>
       <Text size="footnote" dimColor>
         {props.summary}
       </Text>
@@ -210,6 +211,44 @@ function Empty(props: { kit: Kit }) {
   )
 }
 
+// The width of the tokens column on a desktop, in digit widths: room for "99.9k" in small mono figures. A longer
+// figure runs into the gap before it.
+const TOKENS_WIDTH = 4.5
+
+// An item's tokens, small. On a desktop they stand in a column of their own at the row's right, so the labels before
+// them end in one line whatever the figure, and the column stays, empty, for an item with none. Elsewhere a Box of a
+// set width would break a longer figure in two, so the figure stands alone.
+function Tokens(props: { kit: Kit; tokens: number | null }) {
+  const { Box, Text } = props.kit
+  const figure =
+    props.tokens === null ? null : (
+      <Text size="caption" mono dimColor tabular>
+        {formatTokens(props.tokens)}
+      </Text>
+    )
+  if (!props.kit.isDesktop) return figure
+
+  return (
+    <Box width={TOKENS_WIDTH} flexShrink={0} justifyContent="flex-end">
+      {figure}
+    </Box>
+  )
+}
+
+// What a row says at its right: where the item comes from, its state, or that it is not loaded. It keeps its width, so
+// a long name gives way to it and not the other way round.
+function RowLabel(props: { kit: Kit; label: { text: string; tone: Tone } }) {
+  const { Box, Text } = props.kit
+
+  return (
+    <Box flexShrink={0}>
+      <Text size="footnote" wrap="truncate-end" {...toneProps(props.label.tone)}>
+        {props.label.text}
+      </Text>
+    </Box>
+  )
+}
+
 // What a row and its details stand on: open, a translucent blue ground on desktop (FR-HARN-5).
 function RowGround(props: { kit: Kit; id: string; isOpen: boolean; children?: JSX.Children }) {
   const { Box } = props.kit
@@ -245,16 +284,7 @@ function Row(props: {
         row={`harness-line:${id}`}
         name={name}
         onPress={onToggle}
-        aside={[
-          <Text size="footnote" {...toneProps(label.tone)}>
-            {label.text}
-          </Text>,
-          tokens !== null && (
-            <Text mono dimColor tabular>
-              {formatTokens(tokens)}
-            </Text>
-          ),
-        ]}
+        aside={[<RowLabel kit={kit} label={label} />, <Tokens kit={kit} tokens={tokens} />]}
       >
         <Box flexShrink={1}>
           <Text wrap="truncate-end">{name}</Text>
@@ -282,7 +312,7 @@ function TwoLineRow(props: {
 }) {
   const { Box, Text } = props.kit
   const { kit, id, button, name, matcher, label, detail, isDetailMono, isOpen, onToggle } = props
-  const look = isDetailMono ? ({ mono: true } as const) : ({ size: 'footnote', dimColor: true } as const)
+  const look = isDetailMono ? ({ size: 'caption', mono: true } as const) : ({ size: 'footnote', dimColor: true } as const)
 
   return (
     <RowGround kit={kit} id={id} isOpen={isOpen}>
@@ -291,12 +321,10 @@ function TwoLineRow(props: {
         id={button}
         row={`harness-line:${id}`}
         name={name}
+        // Open, its first line stays where it was while closed.
+        height={1}
         onPress={onToggle}
-        aside={
-          <Text size="footnote" {...toneProps(label.tone)}>
-            {label.text}
-          </Text>
-        }
+        aside={<RowLabel kit={kit} label={label} />}
         below={
           isOpen ? null : (
             <Text {...look} wrap="truncate-end">
@@ -306,11 +334,13 @@ function TwoLineRow(props: {
         }
       >
         <Box flexShrink={matcher ? 0 : 1}>
-          <Text wrap="truncate-end">{name}</Text>
+          <Text weight={kit.isDesktop ? 'medium' : undefined} wrap="truncate-end">
+            {name}
+          </Text>
         </Box>
         {matcher ? (
           <Box flexShrink={1}>
-            <Text mono dimColor wrap="truncate-end">
+            <Text size="caption" mono dimColor wrap="truncate-end">
               {matcher}
             </Text>
           </Box>
@@ -339,7 +369,7 @@ function ItemDetails(props: { kit: Kit; item: HarnessItem; isCopied: boolean; ac
       <Box flexDirection="row" gap="sm" alignItems="center">
         {item.shownPath && (
           <Box flexShrink={1}>
-            <Text mono dimColor>
+            <Text size="caption" mono dimColor>
               {item.shownPath}
             </Text>
           </Box>
@@ -438,13 +468,7 @@ function InstructionList(props: {
                 row={`harness-line:${item.id}`}
                 name={item.name}
                 onPress={props.actions.view(item)}
-                aside={
-                  item.tokens !== null && (
-                    <Text mono dimColor tabular>
-                      {formatTokens(item.tokens)}
-                    </Text>
-                  )
-                }
+                aside={<Tokens kit={props.kit} tokens={item.tokens} />}
               >
                 <Box flexShrink={1}>
                   <Text wrap="truncate-end">{item.name}</Text>
@@ -573,11 +597,11 @@ function ServerList(props: { kit: Kit; servers: HarnessServer[]; openId: string 
             {server.tools.slice(0, LIST_LIMIT).map(tool => (
               <Box flexDirection="row" gap="sm">
                 <Box flexGrow={1} flexShrink={1}>
-                  <Text size="footnote" mono dimColor={!tool.isLoaded} wrap="truncate-end">
+                  <Text size="caption" mono dimColor={!tool.isLoaded} wrap="truncate-end">
                     {tool.name}
                   </Text>
                 </Box>
-                <Text size="footnote" mono dimColor tabular>
+                <Text size="caption" mono dimColor tabular>
                   {tool.isLoaded ? formatTokens(tool.tokens) : 'deferred'}
                 </Text>
               </Box>
@@ -597,7 +621,7 @@ function FileView(props: { kit: Kit; topBar: JSX.Element; toast: JSX.Element | n
   const { file } = props
 
   return (
-    <Box flexDirection="column" gap="lg">
+    <Box flexDirection="column" gap={GAP.area}>
       {props.topBar}
       <Box flexDirection="row">
         <BackButton kit={props.kit} id="harness-back" onPress={props.onBack} />
@@ -612,13 +636,9 @@ function FileView(props: { kit: Kit; topBar: JSX.Element; toast: JSX.Element | n
           <Text size="footnote" color={file.label === 'Not loaded' ? 'warning' : undefined} dimColor={file.label !== 'Not loaded'}>
             {file.label}
           </Text>
-          {file.tokens !== null && (
-            <Text mono dimColor tabular>
-              {formatTokens(file.tokens)}
-            </Text>
-          )}
+          {file.tokens !== null && <Tokens kit={props.kit} tokens={file.tokens} />}
         </Box>
-        <Text mono dimColor>
+        <Text size="caption" mono dimColor>
           {file.shownPath}
         </Text>
         {file.description && (

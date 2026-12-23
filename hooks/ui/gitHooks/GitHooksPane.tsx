@@ -8,11 +8,11 @@ import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
 import { refreshWithSettings } from '../../actions/panes'
-import { ICON, TONE } from '../../constants'
+import { GAP, ICON, TONE } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { ageFrom, isRunEvent, RUN_EVENTS, trustQuestion } from '../../helpers/gitHooks'
 import { errorText } from '../../helpers/text'
-import { plainOnTerminal } from '../../helpers/view'
+import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
 import { clearNotice, readPaneView, run, setNotice, setUi } from '../../store'
 import type { ConfigOptions, Kit, OnPress } from '../../types'
 import { ConfirmCard, Icon, IconButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
@@ -166,14 +166,14 @@ export async function drawGitHooks($: EngineInterface, kit: Kit, options: Config
     ))
   const section = (id: string, title: string, hooks: GitHook[]) =>
     hooks.length > 0 && (
-      <Box flexDirection="column" gap="sm">
+      <Box flexDirection="column" gap={listGap(kit)}>
         <SectionHeader kit={kit} id={id} title={title} count={hooks.length} isOpen={isOpen(id)} onToggle={toggle(id)} />
-        {isOpen(id) && <Box flexDirection="column" gap="md">{items(hooks, id)}</Box>}
+        {isOpen(id) && <Box flexDirection="column" gap={sectionGap(kit)}>{items(hooks, id)}</Box>}
       </Box>
     )
 
   return (
-    <Box flexDirection="column" gap="lg">
+    <Box flexDirection="column" gap={GAP.area}>
       {topBar}
       {line ? (
         <StateLine
@@ -210,14 +210,14 @@ function StateLine(props: { kit: Kit; line: Line; tools: string[]; onReset: OnPr
   const { line } = props
 
   return (
-    <Box flexDirection="column" gap="xs">
+    <Box flexDirection="column" gap={tightGap(props.kit)}>
       <Box flexDirection="row" gap="xs" alignItems="flex-start">
         <Text size="footnote" color={line.color} dimColor={!line.color}>
           {line.lead}
         </Text>
         {line.name && (
           <Box flexShrink={1}>
-            <Text mono dimColor wrap="truncate-end">
+            <Text size="caption" mono dimColor wrap="truncate-end">
               {line.name}
             </Text>
           </Box>
@@ -278,17 +278,17 @@ function HookItem(props: {
         </Box>
         <HookStatus kit={props.kit} status={status} />
       </Box>
-      <Text mono dimColor wrap="truncate-start">
+      <Text size="caption" mono dimColor wrap="truncate-start">
         {hook.source}
       </Text>
       {hook.commands.map(command => (
-        <Text mono dimColor={!props.isLive}>
+        <Text size="caption" mono dimColor={!props.isLive}>
           {command}
         </Text>
       ))}
       {hook.rules.map(rule => (
         <Box paddingLeft={2}>
-          <Text mono dimColor>
+          <Text size="caption" mono dimColor>
             {rule}
           </Text>
         </Box>
@@ -310,7 +310,9 @@ function HookItem(props: {
           {output.isOpen && (
             <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
               {output.run.lines.map(text => (
-                <Text mono>{text || ' '}</Text>
+                <Text size="caption" mono>
+                  {text || ' '}
+                </Text>
               ))}
             </Box>
           )}
@@ -337,11 +339,17 @@ function EmptyHooks(props: { kit: Kit; looked: string[]; isNamed: boolean }) {
         Hooks in another folder? Name it in sc-pane.json:
       </Text>
       <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-        <Text mono>{'"hooks": {'}</Text>
+        <Text size="caption" mono>
+          {'"hooks": {'}
+        </Text>
         <Box paddingLeft={2}>
-          <Text mono>{'"paths": [".githooks"]'}</Text>
+          <Text size="caption" mono>
+            {'"paths": [".githooks"]'}
+          </Text>
         </Box>
-        <Text mono>{'}'}</Text>
+        <Text size="caption" mono>
+          {'}'}
+        </Text>
       </Box>
     </Box>
   )

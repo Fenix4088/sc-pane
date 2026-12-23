@@ -2,7 +2,7 @@
 import type { Stash } from '../../../types'
 import { LIST_LIMIT } from '../../constants'
 import type { Kit, OnPress } from '../../types'
-import { plainOnTerminal } from '../../helpers/view'
+import { listGap, plainOnTerminal } from '../../helpers/view'
 import { HoverActions } from '../common'
 import { SectionHeader } from './SectionHeader'
 
@@ -21,7 +21,7 @@ export function Stashes(props: Props) {
   if (stashes.length === 0) return null
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" gap={listGap(props.kit)}>
       <SectionHeader
         kit={props.kit}
         id="stashes"
@@ -41,11 +41,14 @@ function StashRow(props: Props & { stash: Stash }) {
   const { stash: one, actions } = props
 
   return (
-    <Box key={`stash:${one.index}`} flexDirection="row" gap="sm" alignItems="center" paddingLeft={2}>
+    <Box key={`stash:${one.index}`} flexDirection="row" gap="sm" alignItems="center" paddingLeft={props.kit.isDesktop ? 1 : 2}>
       <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         <Text wrap="truncate-end">{one.message}</Text>
         <Text size="footnote" dimColor wrap="truncate-end">
-          <Text mono>{one.ref}</Text> · {one.when}
+          <Text size="caption" mono>
+            {one.ref}
+          </Text>{' '}
+          · {one.when}
         </Text>
       </Box>
       <HoverActions kit={props.kit}>

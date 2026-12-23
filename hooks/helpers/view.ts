@@ -2,7 +2,7 @@
 import type { ElementTable, RenderSurface } from 'claude-code'
 
 import type { Repo } from '../../types'
-import { INK, type ButtonIcon, type Ink } from '../constants'
+import { GAP, INK, type ButtonIcon, type Ink } from '../constants'
 import type { Kit } from '../types'
 
 // Picks the elements a component needs from the surface's table; the optional ones are absent where unsupported.
@@ -32,6 +32,21 @@ export function shortcut(kit: Kit, key: string): string | undefined {
 // on the terminal the bare label (`r: ↻`), which reads lighter than `[ ↻ ]` in a dense list.
 export function plainOnTerminal(kit: Kit): true | undefined {
   return kit.isDesktop ? undefined : true
+}
+
+// The room between two sections: 12 px on a desktop, a blank row elsewhere (`GAP`).
+export function sectionGap(kit: Kit): 'sm' | 'md' {
+  return kit.isDesktop ? GAP.section : 'md'
+}
+
+// The room between a heading and its list: 8 px on a desktop, none elsewhere.
+export function listGap(kit: Kit): 'xs' | undefined {
+  return kit.isDesktop ? GAP.list : undefined
+}
+
+// The room between the lines of one block of text: 4 px on a desktop, none elsewhere, where a gap is whole rows.
+export function tightGap(kit: Kit): number | undefined {
+  return kit.isDesktop ? GAP.tight : undefined
 }
 
 export function svg(paths: string, stroke: string | Ink, size: number, opacity = 1): string {

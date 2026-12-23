@@ -81,7 +81,7 @@ export function DiffView(props: Props) {
       <Box flexDirection="column" gap="xs">
         <Box key="diff-file" flexDirection="row" gap="sm" alignItems="center">
           {file && (
-            <Text color={codeColor(file.code)} weight="bold" mono>
+            <Text size="caption" color={codeColor(file.code)} weight="bold" mono>
               {file.code}
             </Text>
           )}

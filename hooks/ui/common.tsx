@@ -12,6 +12,7 @@ import {
   MENU_GROUND,
   PRIMARY,
   ROUNDED,
+  ROW_HEIGHT,
   RULE,
   TINT,
   TONE,
@@ -387,13 +388,15 @@ export function RowButton(props: { kit: Kit; id: string; name: string; lines?: n
 // `actions` (a `HoverActions`) lie over the Button in turn. With the pointer on one the Button is not under it, so a
 // ground like the app's lights instead: both take the same `group`, which no other row may have (64 characters at
 // most). Elsewhere the Button holds the content, with the actions and `aside` beside it. `below` is a second line, one
-// line tall, across the whole row; a row with one has no actions.
+// line tall, across the whole row; a row with one has no actions. A row of one line is as high as a button on a desktop
+// (`ROW_HEIGHT`), and the Button over it with it, unless `height` says otherwise, in lines.
 export function PressRow(props: {
   kit: Kit
   id: string
   row: string
   name: string
   indent?: number
+  height?: number
   group?: string
   actions?: JSX.Children
   aside?: JSX.Children
@@ -433,7 +436,8 @@ export function PressRow(props: {
       {children}
     </Box>
   )
-  const button = <RowButton kit={kit} id={id} name={name} lines={below ? 2 : 1} onPress={onPress} />
+  const height = props.height ?? ROW_HEIGHT
+  const button = <RowButton kit={kit} id={id} name={name} lines={below ? 2 : height} onPress={onPress} />
   if (below) {
     return (
       <Box key={row} flexDirection="column" paddingLeft={indent ?? 1} paddingRight={1}>
@@ -450,7 +454,7 @@ export function PressRow(props: {
   }
 
   return (
-    <Box key={row} flexDirection="row" gap="sm" alignItems="center" paddingLeft={indent ?? 1} paddingRight={1}>
+    <Box key={row} flexDirection="row" gap="sm" alignItems="center" height={height} paddingLeft={indent ?? 1} paddingRight={1}>
       {words}
       {group && (
         <Box
@@ -590,13 +594,29 @@ export function HoverActions(props: { kit: Kit; group?: string; children?: JSX.C
   )
 }
 
-// A count in a small pill: a translucent ground on desktop, dim text on the terminal.
-export function CountPill(props: { kit: Kit; count: number }) {
+// A heading above a part of a tab: small, semibold and dimmed, in capitals as the caller writes it. `isLit` brightens
+// it while the pointer is on the keyed Box that holds it.
+export function Caption(props: { kit: Kit; isLit?: boolean; children?: JSX.Children }) {
   const { Text } = props.kit
 
-  return props.kit.isDesktop ? (
-    <Text size="caption" tabular backgroundColor={TINT.neutral}>{` ${props.count} `}</Text>
-  ) : (
-    <Text dimColor>{String(props.count)}</Text>
+  return (
+    <Text size="caption" weight="semibold" dimColor hover={props.isLit ? { dimColor: false } : undefined}>
+      {props.children}
+    </Text>
+  )
+}
+
+// A count in a small pill: on a desktop a translucent ground with round ends, which a Text's own ground can't have, so
+// a Box draws it, its border there for the corners alone; dim text on the terminal.
+export function CountPill(props: { kit: Kit; count: number }) {
+  const { Box, Text } = props.kit
+  if (!props.kit.isDesktop) return <Text dimColor>{String(props.count)}</Text>
+
+  return (
+    <Box flexShrink={0} paddingX="xs" paddingY={0} {...ROUNDED} backgroundColor={TINT.neutral}>
+      <Text size="caption" weight="semibold" dimColor tabular>
+        {String(props.count)}
+      </Text>
+    </Box>
   )
 }

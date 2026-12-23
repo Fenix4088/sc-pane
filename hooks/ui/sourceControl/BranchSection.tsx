@@ -36,7 +36,7 @@ export function BranchSection(props: Props) {
   const { Box } = props.kit
 
   return (
-    <Box flexDirection="column" gap="sm">
+    <Box flexDirection="column" gap="xs">
       <BranchPicker {...props} />
       <BranchSearch {...props} />
       <SyncLine {...props} />
@@ -96,7 +96,7 @@ function SyncLine(props: Props) {
       </Text>
       {state.upstream && (
         <Box flexShrink={1}>
-          <Text size="footnote" mono dimColor wrap="truncate-end">
+          <Text size="caption" mono dimColor wrap="truncate-end">
             {printable(state.upstream)}
           </Text>
         </Box>

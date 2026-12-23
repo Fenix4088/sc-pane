@@ -5,7 +5,7 @@ import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT } from '../../consta
 import { messageText, plural } from '../../helpers/text'
 import { rewriteBlock, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { IconButton, MenuCard, type MenuEntry } from '../common'
+import { Caption, IconButton, MenuCard, type MenuEntry } from '../common'
 
 export type CommitActions = {
   editMessage: (value: string) => void
@@ -41,7 +41,7 @@ export function CommitSection(props: Props) {
   const { Box, Text } = props.kit
 
   return (
-    <Box flexDirection="column" gap="sm">
+    <Box flexDirection="column" gap="xs">
       <MessageHeader {...props} />
       <MessageBox {...props} />
       <CommitButton {...props} />
@@ -58,9 +58,7 @@ function MessageHeader(props: Props) {
 
   return (
     <Box flexDirection="row" gap="sm" alignItems="center">
-      <Text size="caption" weight="semibold" dimColor>
-        COMMIT MESSAGE
-      </Text>
+      <Caption kit={kit}>COMMIT MESSAGE</Caption>
       <IconButton
         kit={kit}
         id="generate"

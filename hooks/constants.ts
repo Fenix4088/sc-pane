@@ -146,6 +146,12 @@ export const ROUNDED = { borderStyle: 'round', borderColor: '#00000000' } as con
 // out as the desktop's native button does on the dark pane (#3A3A3A on #181818) and on a white one (#F2F2F2). Its
 // height is the native button's 28 px in lines of 20, and its border is there for the native corners alone.
 export const BUTTON = { ground: '#BFBFBF34', border: '#00000000', height: 1.4 }
+// A list's row on a desktop is as high as a button, 28 px, as the boards draw one.
+export const ROW_HEIGHT = BUTTON.height
+// The room between a tab's parts on a desktop, as the boards space them: its areas 16 px apart, its sections 12, a
+// heading and its list 8, the lines of one block 4. A step name is the app's own scale there (xs 8, sm 12, md 16 px,
+// lg 28) and cells elsewhere, where xs and sm are no row at all and md is one. A number counts half lines down.
+export const GAP = { area: 'md', section: 'sm', list: 'xs', tight: 0.4 } as const
 // The same for the main button (`isPrimary`), whose fill turns with the theme: `text` and `inverseText` come out as the
 // desktop's own primary fill and its text, and `ink` is that text for an icon. `shade`, laid over the fill, makes the
 // native button's hover on either theme: #D7D7D7 on the light fill, #3C3C3C on the dark one.

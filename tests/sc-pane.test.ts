@@ -41,7 +41,24 @@ const SURFACES = ['desktop', 'terminal'] as const
 type DrawnNode = {
   type?: string
   hover?: Record<string, unknown>
-  props?: { key?: string; label?: string; source?: string; alt?: string; plain?: true; variant?: string; height?: number; color?: string; backgroundColor?: string; display?: string; wrap?: string }
+  props?: {
+    key?: string
+    label?: string
+    source?: string
+    alt?: string
+    plain?: true
+    variant?: string
+    width?: number
+    height?: number
+    gap?: string | number
+    size?: string
+    weight?: string
+    mono?: boolean
+    color?: string
+    backgroundColor?: string
+    display?: string
+    wrap?: string
+  }
   children?: unknown[]
 }
 
@@ -1097,6 +1114,54 @@ test('NFR-16 FR-HARN-4 FR-HARN-5 a hook, plugin or server row lights as one, and
     }
 
     await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('NFR-17 every tab spaces, heads and counts its parts one way, and a list row is as high as a button', async ($, on) => {
+  configFiles(on)
+  on('process.run', async (_$, e) => (e.argv[1] === 'log' && e.argv.includes('--graph') ? ok(GRAPH) : fakeGit([], () => STATUS)(_$, e)))
+  const wordsOf = (node: DrawnNode) => (node.children ?? []).filter(child => typeof child === 'string').join('')
+  const boxesOf = (tree: unknown) => nodesOf(tree).filter(node => node.type === 'Box')
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    const drawn = nodesOf(await ui.drawn())
+    const title = drawn.find(node => node.type === 'Button' && node.props?.key === 'toggle:changes')
+    const row = drawn.find(node => node.type === 'Box' && node.props?.key === 'changes:README.md')
+    const press = nodesOf(row).find(node => node.type === 'Button' && node.props?.key === 'diff:changes:README.md')
+
+    if (surface === 'desktop') {
+      // One Button holds the title, a caption, and its count in a pill with round ends.
+      const words = nodesOf(title).filter(node => node.type === 'Text')
+      expect(words.map(node => [wordsOf(node), node.props?.size, node.props?.weight])).toEqual([
+        ['CHANGES', 'caption', 'semibold'],
+        ['2', 'caption', 'semibold'],
+      ])
+      expect(boxesOf(title).find(node => node.props?.backgroundColor === TINT.neutral)?.props).toMatchObject(ROUNDED)
+      // A row of one line is as high as a button, and so is the Button over it.
+      expect([row?.props?.height, boxesOf(press)[0]?.props?.height]).toEqual([BUTTON.height, BUTTON.height])
+    } else {
+      expect(title?.props?.label).toBe('CHANGES')
+      expect(drawn.some(node => node.props?.backgroundColor === TINT.neutral)).toBe(false)
+      expect(row?.props?.height).toBeUndefined()
+    }
+
+    // Every tab keeps its areas one step apart, and mono text is small outside the graph, whose lanes are mono.
+    for (const next of ['tab-hooks', 'tab-graph', 'tab-changes']) {
+      const shown = await ui.drawn()
+      const gaps = boxesOf(shown).map(node => node.props?.gap)
+      expect(gaps[0]).toBe('md')
+      expect(gaps).not.toContain('lg')
+      if (next !== 'tab-changes') {
+        const mono = nodesOf(shown).filter(node => node.type === 'Text' && node.props?.mono)
+        expect(mono.length).toBeGreaterThan(0)
+        expect(mono.filter(node => node.props?.size !== 'caption').map(wordsOf)).toEqual([])
+      }
+      await ui.press({ key: next })
+      if (next === 'tab-graph') await ui.press({ key: 'graph-refresh' })
+    }
     await ui.unmount()
   }
 })
@@ -2448,6 +2513,14 @@ test('FR-HARN-1 FR-HARN-5 FR-HARN-8 FR-HARN-9 outside a git repo the Harness tab
     expect(await ui.find({ key: 'harness-item:skill:account::grilling' })).toBeDefined()
     expect(await ui.find({ text: /^Plugin: opensky-core$/ })).toBeDefined()
     expect(await ui.find({ text: /^Not loaded$/ })).toBeDefined()
+    // On a desktop the tokens have a column of their own, kept, empty, by a row with none; a label is never broken.
+    const lines = nodesOf(await ui.drawn()).filter(node => node.type === 'Box' && /^harness-line:skill:/.test(node.props?.key ?? ''))
+    expect(lines.length).toBeGreaterThan(1)
+    for (const line of lines) {
+      expect(nodesOf(line).filter(node => node.type === 'Box' && node.props?.width === 4.5)).toHaveLength(surface === 'desktop' ? 1 : 0)
+    }
+    const labels = lines.flatMap(nodesOf).filter(node => node.type === 'Text' && (node.children ?? []).join('') === 'Not loaded')
+    expect(labels.map(node => node.props?.wrap)).toEqual(['truncate-end'])
 
     await ui.press({ key: 'harness-item:skill:project::vercel-react-best-practices' })
     expect(await ui.find({ text: /^Not loaded: it's only in \.agents\/skills/ })).toBeDefined()

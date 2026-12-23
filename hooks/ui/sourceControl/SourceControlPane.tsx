@@ -15,7 +15,7 @@ import { closeDiff, openDiff } from '../../actions/diff'
 import { generate } from '../../actions/message'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
-import { GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
+import { GAP, GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { diffOrder, type DiffSide } from '../../helpers/diff'
 import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
@@ -375,7 +375,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     }
 
     return (
-      <Box flexDirection="column" gap="lg">
+      <Box flexDirection="column" gap={GAP.area}>
         <TopBar kit={kit} tab="changes" actions={tabs}>
           {refreshButton}
         </TopBar>
@@ -404,10 +404,10 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     />
   )
 
-  // Sections sit further apart than the rows inside them, where the design draws a divider. Everything under the
-  // top bar is one Box, so a floating menu can be its last child: placed at its top, painted over the rest.
+  // Areas sit further apart than the rows inside them (`GAP`). Everything under the top bar is one Box, so a floating
+  // menu can be its last child: placed at its top, painted over the rest.
   return (
-    <Box flexDirection="column" gap="lg">
+    <Box flexDirection="column" gap={GAP.area}>
       <TopBar kit={kit} tab="changes" actions={tabs}>
         {refreshButton}
         <IconButton
@@ -420,7 +420,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null })}
         />
       </TopBar>
-      <Box flexDirection="column" gap="lg">
+      <Box flexDirection="column" gap={GAP.area}>
         {!isMenuFloating && moreMenu}
         <BranchSection
           kit={kit}
@@ -455,7 +455,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           <CleanTree kit={kit} isCompact={isOutOfSync} />
         )}
         {isOutOfSync && (
-          <Box flexDirection="column" gap="sm">
+          <Box flexDirection="column" gap={kit.isDesktop ? GAP.area : 'sm'}>
             <CommitList
               kit={kit}
               id="incoming"

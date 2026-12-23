@@ -1,8 +1,24 @@
 // Components the tabs share. Components never receive `$` (the validator refuses `$` in props):
 // they get data, the element kit and ready-made handlers from the container that draws them.
+import type { BoxHoverProps } from 'claude-code'
+
 import type { Notice, PaneUi } from '../../types'
-import { MENU_GROUND, RULE, TINT, TONE } from '../constants'
-import { menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
+import {
+  BUTTON,
+  BUTTON_ICON,
+  DIM_OPACITY,
+  ICON,
+  ICON_BUTTON,
+  MENU_GROUND,
+  PRIMARY,
+  ROUNDED,
+  RULE,
+  TINT,
+  TONE,
+  type ButtonIcon,
+  type Ink,
+} from '../constants'
+import { liveSize, liveSvg, menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
 export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress; showHarness: OnPress }
@@ -28,14 +44,36 @@ export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabAction
   )
 }
 
+// On a desktop every tab is one Box, so the current one's ground and the highlight the app draws on another under the
+// pointer have the same shape and colour.
 function Tab(props: { kit: Kit; id: string; label: string; isCurrent: boolean; onPress: OnPress }) {
-  const { Text, Button } = props.kit
-  if (!props.isCurrent) return <Button key={`tab-${props.id}`} label={props.label} plain dimColor onPress={props.onPress} />
+  const { Box, Text, Button } = props.kit
+  const { id, label, isCurrent, onPress } = props
+  if (!props.kit.isDesktop) {
+    return isCurrent ? <Text weight="semibold">{label}</Text> : <Button key={`tab-${id}`} label={label} plain dimColor onPress={onPress} />
+  }
+
+  const face = (
+    <Box
+      key={`tab-face:${id}`}
+      height={BUTTON.height}
+      paddingX="xs"
+      paddingY={0}
+      alignItems="center"
+      {...ROUNDED}
+      backgroundColor={isCurrent ? TINT.hover : undefined}
+    >
+      <Text weight={isCurrent ? 'semibold' : undefined} dimColor={!isCurrent} hover={isCurrent ? undefined : { dimColor: false }}>
+        {label}
+      </Text>
+    </Box>
+  )
+  if (isCurrent) return face
 
   return (
-    <Text weight="semibold" backgroundColor={props.kit.isDesktop ? TINT.neutral : undefined}>
-      {props.kit.isDesktop ? ` ${props.label} ` : props.label}
-    </Text>
+    <Button key={`tab-${id}`} label={label} plain onPress={onPress}>
+      {face}
+    </Button>
   )
 }
 
@@ -58,9 +96,11 @@ export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | n
   return (
     <Box flexDirection="row" gap="sm" alignItems="flex-start">
       {isOk && (
-        <Text size="footnote" color="success">
-          ✓
-        </Text>
+        <LeadIcon kit={props.kit} paths={ICON.check} alt="Done" tone={TONE.green}>
+          <Text size="footnote" color="success">
+            ✓
+          </Text>
+        </LeadIcon>
       )}
       <Box flexGrow={1} flexShrink={1}>
         <Text size="footnote" color={isOk ? undefined : 'warning'} dimColor={isOk}>
@@ -70,7 +110,7 @@ export function Toast(props: { kit: Kit; busy: string | null; notice: Notice | n
       {props.notice.link === 'hooks' && props.onDetails && (
         <Button key="notice-details" label="Details" plain={plainOnTerminal(props.kit)} onPress={props.onDetails} />
       )}
-      <Button key="dismiss" label="✕" plain={plainOnTerminal(props.kit)} onPress={props.onDismiss} />
+      <IconButton kit={props.kit} id="dismiss" icon="x" name="Dismiss" plain={plainOnTerminal(props.kit)} onPress={props.onDismiss} />
     </Box>
   )
 }
@@ -101,7 +141,8 @@ export function ConfirmCard(props: {
 }
 
 // One command in a dropdown: dimmed when it cannot run, and then pressing it says why (FR-MENU-3).
-export type MenuEntry = { id: string; label: string; hotkey?: string; isBlocked?: boolean; onPress: OnPress }
+// `isBack` marks the entry that returns to the menu before, the one command with an icon (‹ where none is drawn).
+export type MenuEntry = { id: string; label: string; hotkey?: string; isBlocked?: boolean; isBack?: boolean; onPress: OnPress }
 
 type MenuCardProps = { kit: Kit; groups: MenuEntry[][]; isWide?: boolean; isFloating?: boolean }
 
@@ -176,8 +217,22 @@ function MenuRule(props: { kit: Kit; width: number }) {
 // A command: the app's plain button, as wide as its label. Its hover cannot be stretched to the row: a label
 // padded to the row's width is cut by the app with an ellipsis (OPEN-16).
 function MenuButton(props: { kit: Kit; entry: MenuEntry }) {
-  const { Button } = props.kit
+  const { Box, Button } = props.kit
   const { entry } = props
+  if (entry.isBack) {
+    return (
+      <Box flexDirection="row">
+        <IconButton
+          kit={props.kit}
+          id={entry.id}
+          icon="arrowLeft"
+          text={entry.label}
+          plain
+          onPress={entry.onPress}
+        />
+      </Box>
+    )
+  }
 
   return (
     <Button
@@ -191,18 +246,329 @@ function MenuButton(props: { kit: Kit; entry: MenuEntry }) {
   )
 }
 
-// One of the design's line icons where the surface draws SVG; nothing elsewhere, the text beside it says enough.
-export function Icon(props: { kit: Kit; paths: string; alt: string; tone?: string; size?: number }) {
+// A Lucide icon (`ICON`) where the surface draws SVG; nothing elsewhere, where the caller draws a glyph or the text
+// beside it says enough. `alt` is never empty: an empty one is a suspect for icons a desktop left out (OPEN-1).
+export function Icon(props: { kit: Kit; paths: string; alt: string; tone?: string | Ink; size?: number; isDim?: boolean }) {
   const { Svg } = props.kit
   const size = props.size ?? 14
   if (!Svg) return null
 
-  return <Svg source={svg(props.paths, props.tone ?? TONE.muted, size)} alt={props.alt} width={size} height={size} />
+  const source = svg(props.paths, props.tone ?? TONE.muted, size, props.isDim ? DIM_OPACITY : 1)
+
+  return <Svg source={source} alt={props.alt} width={size} height={size} />
+}
+
+// An icon at the start of a line, centred on the first line of the text beside it; its children, the glyph, where
+// the surface draws no SVG.
+export function LeadIcon(props: { kit: Kit; paths: string; alt: string; tone?: string; children?: JSX.Children }) {
+  const { Box, Svg } = props.kit
+  if (!Svg) return <Box flexShrink={0}>{props.children}</Box>
+
+  return (
+    <Box height={1} flexShrink={0} flexDirection="row" alignItems="center">
+      <Icon kit={props.kit} paths={props.paths} alt={props.alt} tone={props.tone} />
+    </Box>
+  )
+}
+
+// `text` is the word beside the icon; `name` what a screen reader says, the word itself when absent; `glyph` replaces
+// the icon's own on the terminal, where one icon stands for two.
+type IconButtonProps = {
+  kit: Kit
+  id: string
+  icon?: ButtonIcon
+  text?: string
+  name?: string
+  glyph?: string
+  plain?: true
+  dimColor?: boolean
+  // The main button of its area; `counts` are more icons on it, each with its number (Sync's ↓3 ↑2).
+  isPrimary?: boolean
+  counts?: readonly { icon: ButtonIcon; text: string }[]
+  hotkey?: string
+  onPress: OnPress
+}
+
+// Every Button with an icon, alone or beside its word, or the word alone where only one of two states has an icon. A
+// desktop draws the icon; VS Code draws a Button's label alone and the terminal no SVG, so there the glyph leads the
+// label.
+export function IconButton(props: IconButtonProps) {
+  const { Button, Svg } = props.kit
+  const { id, icon, text, plain, dimColor, isPrimary, counts = [], hotkey, onPress } = props
+  if (props.kit.isDesktop && Svg) {
+    if (isPrimary) return <PrimaryButton {...props} />
+
+    return icon && !text ? <LiveIcon {...props} /> : <WordButton {...props} />
+  }
+
+  const glyph = props.glyph ?? (icon && (BUTTON_ICON[icon].glyph ?? props.name))
+  const label = [glyph, text, ...counts.map(count => `${BUTTON_ICON[count.icon].glyph ?? ''}${count.text}`)].filter(Boolean).join(' ')
+  const variant = isPrimary ? 'primary' : undefined
+
+  return <Button key={id} label={label} plain={plain} variant={variant} dimColor={dimColor} hotkey={hotkey} onPress={onPress} />
+}
+
+// ↻ at the right of every tab's top bar.
+export function RefreshButton(props: { kit: Kit; id: string; onPress: OnPress }) {
+  const { kit, id, onPress } = props
+
+  return (
+    <IconButton kit={kit} id={id} icon="rotateCw" name="Refresh" plain={plainOnTerminal(kit)} hotkey={shortcut(kit, 'r')} onPress={onPress} />
+  )
+}
+
+// ‹ Back, from a file's diff and from View file to the lists.
+export function BackButton(props: { kit: Kit; id: string; onPress: OnPress }) {
+  const { kit, id, onPress } = props
+
+  return <IconButton kit={kit} id={id} icon="arrowLeft" text="Back" plain={plainOnTerminal(kit)} hotkey={shortcut(kit, 'b')} onPress={onPress} />
+}
+
+// An icon with no word, on a desktop: the icon alone, with no ground, moving while the pointer is on it. A Button's
+// card can neither swap nor move what it holds, so the icon is drawn under the Button: at rest a still one, which the
+// pointer pushes out of the clipped Box, and in its place the moving one. The Button lies over both with an empty
+// drawing, so it alone takes the press and the focus. One that can't act (`dimColor`) is faded and stays still.
+function LiveIcon(props: IconButtonProps) {
+  const { Box, Svg } = props.kit
+  const { kit, id, icon, dimColor } = props
+  if (!Svg || !icon) return null
+
+  const { size, width, height } = props.plain ? ICON_BUTTON.inRow : ICON_BUTTON.alone
+  const name = props.name ?? icon
+  const drawn = liveSize(size)
+
+  return (
+    <Box key={`icon:${id}`} width={width} height={height} flexShrink={0} overflow="hidden">
+      <Layer kit={kit} hover={dimColor ? undefined : { top: 3, bottom: -3 }}>
+        <Svg source={liveSvg(ICON[icon], size, { opacity: dimColor ? DIM_OPACITY : undefined })} alt={name} width={drawn} height={drawn} />
+      </Layer>
+      {!dimColor && (
+        <Layer kit={kit} display="none" hover={{ display: 'flex' }}>
+          <Svg source={liveSvg(ICON[icon], size, { move: BUTTON_ICON[icon].move })} alt={name} width={drawn} height={drawn} />
+        </Layer>
+      )}
+      <Layer kit={kit}>
+        <ClearButton {...props} name={name} width={width} height={height} />
+      </Layer>
+    </Box>
+  )
+}
+
+// A Button to lay over what is drawn under it, on a desktop: a card that holds an empty drawing.
+function ClearButton(
+  props: { kit: Kit; id: string; name: string; width?: number; height: number } & Pick<IconButtonProps, 'dimColor' | 'hotkey' | 'onPress'>,
+) {
+  const { Box, Button, Svg } = props.kit
+  const { id, name, width, height, dimColor, hotkey, onPress } = props
+  if (!Svg) return null
+
+  return (
+    <Button key={id} label={name} plain dimColor={dimColor} hotkey={hotkey} onPress={onPress}>
+      <Box width={width} height={height}>
+        <Svg source={svg('', 'none', 1)} alt={name} width={1} height={1} />
+      </Box>
+    </Button>
+  )
+}
+
+// The Button of a desktop row, laid over the whole Box that holds it, `lines` tall. The app lights a Button under the
+// pointer and a mod can't stop it, so the row's words are drawn under this one, and its light is the row's only one.
+export function RowButton(props: { kit: Kit; id: string; name: string; lines?: number; onPress: OnPress }) {
+  const { Box } = props.kit
+
+  return (
+    <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="column" alignItems="stretch" justifyContent="center">
+      <ClearButton kit={props.kit} id={props.id} name={props.name} height={props.lines ?? 1} onPress={props.onPress} />
+    </Box>
+  )
+}
+
+// A list's row that opens something, lit as one on a desktop by the `RowButton` over it.
+// `actions` (a `HoverActions`) lie over the Button in turn. With the pointer on one the Button is not under it, so a
+// ground like the app's lights instead: both take the same `group`, which no other row may have (64 characters at
+// most). Elsewhere the Button holds the content, with the actions and `aside` beside it. `below` is a second line, one
+// line tall, across the whole row; a row with one has no actions.
+export function PressRow(props: {
+  kit: Kit
+  id: string
+  row: string
+  name: string
+  indent?: number
+  group?: string
+  actions?: JSX.Children
+  aside?: JSX.Children
+  below?: JSX.Element | null
+  onPress: OnPress
+  children?: JSX.Children
+}) {
+  const { Box, Button } = props.kit
+  const { kit, id, row, name, indent, group, actions, aside, below, onPress, children } = props
+  if (!kit.isDesktop) {
+    const line = (
+      <Box key={row} flexDirection="row" gap="sm" alignItems="center" paddingLeft={indent}>
+        <Box flexGrow={1} flexShrink={1}>
+          <Button key={id} plain onPress={onPress}>
+            <Box flexDirection="row" gap="sm" alignItems="center">
+              {children}
+            </Box>
+          </Button>
+        </Box>
+        {actions}
+        {aside}
+      </Box>
+    )
+
+    return below ? (
+      <Box flexDirection="column">
+        {line}
+        {below}
+      </Box>
+    ) : (
+      line
+    )
+  }
+
+  const words = (
+    <Box flexDirection="row" flexGrow={1} flexShrink={1} gap="sm" alignItems="center">
+      {children}
+    </Box>
+  )
+  const button = <RowButton kit={kit} id={id} name={name} lines={below ? 2 : 1} onPress={onPress} />
+  if (below) {
+    return (
+      <Box key={row} flexDirection="column" paddingLeft={indent ?? 1} paddingRight={1}>
+        <Box flexDirection="row" gap="sm" alignItems="center">
+          {words}
+          {aside}
+        </Box>
+        <Box height={1} alignItems="center">
+          {below}
+        </Box>
+        {button}
+      </Box>
+    )
+  }
+
+  return (
+    <Box key={row} flexDirection="row" gap="sm" alignItems="center" paddingLeft={indent ?? 1} paddingRight={1}>
+      {words}
+      {group && (
+        <Box
+          position="absolute"
+          top={0}
+          bottom={0}
+          left={0}
+          right={0}
+          padding={0}
+          {...ROUNDED}
+          hover={{ scope: group, backgroundColor: TINT.hover }}
+        />
+      )}
+      {button}
+      {actions}
+      {aside}
+    </Box>
+  )
+}
+
+// A Box laid over the whole of the one that holds it, its content in the middle.
+function Layer(props: { kit: Kit; display?: 'none'; hover?: BoxHoverProps; children?: JSX.Children }) {
+  const { Box } = props.kit
+
+  return (
+    <Box
+      position="absolute"
+      top={0}
+      bottom={0}
+      left={0}
+      right={0}
+      alignItems="center"
+      justifyContent="center"
+      display={props.display}
+      hover={props.hover}
+    >
+      {props.children}
+    </Box>
+  )
+}
+
+// An icon beside its word, on a desktop. The desktop pads its own grey button by 12 px on every side of a card, so one
+// with an icon would stand 38 px high beside a 28 px one: the card is always `plain`, which has no chrome, and its Box
+// draws the native button's (`BUTTON`), or, for a bare one, a line's height and room at the sides. The app lights both
+// under the pointer. `dimColor` does not reach into a card, so the word and the icon are dimmed here.
+function WordButton(props: IconButtonProps) {
+  const { Box, Text, Button } = props.kit
+  const { id, icon, text, plain, dimColor } = props
+  const name = props.name ?? text ?? ''
+  const chrome = plain
+    ? ({ height: 1, paddingX: 'xs' } as const)
+    : ({
+        height: BUTTON.height,
+        paddingX: 'md',
+        paddingY: 0,
+        borderStyle: 'single',
+        borderColor: BUTTON.border,
+        backgroundColor: BUTTON.ground,
+      } as const)
+
+  return (
+    <Button key={id} label={name} plain dimColor={dimColor} hotkey={props.hotkey} onPress={props.onPress}>
+      <Box key={`icon:${id}`} flexDirection="row" gap="xs" alignItems="center" {...chrome}>
+        {icon && <Icon kit={props.kit} paths={ICON[icon]} alt={name} isDim={dimColor && !plain} />}
+        <Text wrap="truncate-end" dimColor={dimColor} hover={dimColor ? { dimColor: false } : undefined}>
+          {text}
+        </Text>
+      </Box>
+    </Button>
+  )
+}
+
+// The main button with icons, on a desktop: a `plain` card for the reason `WordButton` gives, drawing the native primary
+// button (`PRIMARY`). The app's own light under the pointer can't be seen on this fill, so the Box inside lays the
+// native hover over it, and the border does the same for the pixel around it.
+function PrimaryButton(props: IconButtonProps) {
+  const { Box, Text, Button } = props.kit
+  const { id, icon, text, counts = [] } = props
+  const name = props.name ?? text ?? ''
+  const icons = (shown: ButtonIcon) => <Icon kit={props.kit} paths={ICON[shown]} alt={name} tone={PRIMARY.ink} />
+  const words = (shown?: string) => (
+    <Text color={PRIMARY.text} weight="medium">
+      {shown}
+    </Text>
+  )
+
+  return (
+    <Button key={id} label={name} plain variant="primary" hotkey={props.hotkey} onPress={props.onPress}>
+      <Box
+        key={`icon:${id}`}
+        height={BUTTON.height}
+        padding={0}
+        overflow="hidden"
+        alignItems="stretch"
+        borderStyle="single"
+        borderColor={BUTTON.border}
+        backgroundColor={PRIMARY.ground}
+        hover={{ borderColor: PRIMARY.shade }}
+      >
+        <Box flexDirection="row" gap="xs" alignItems="center" paddingX="md" hover={{ backgroundColor: PRIMARY.shade }}>
+          {icon && icons(icon)}
+          {words(text)}
+          {counts.map(count => (
+            <Box flexDirection="row" alignItems="center">
+              {icons(count.icon)}
+              {words(count.text)}
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    </Button>
+  )
 }
 
 // Row actions: shown on hover where the pointer is reported (desktop), always on the terminal (NFR-4).
-export function HoverActions(props: { kit: Kit; children?: JSX.Children }) {
+export function HoverActions(props: { kit: Kit; group?: string; children?: JSX.Children }) {
   const { Box } = props.kit
+  const { group, children } = props
   const { isDesktop } = props.kit
 
   return (
@@ -213,7 +579,13 @@ export function HoverActions(props: { kit: Kit; children?: JSX.Children }) {
       display={isDesktop ? 'none' : 'flex'}
       hover={isDesktop ? { display: 'flex' } : undefined}
     >
-      {props.children}
+      {isDesktop && group ? (
+        <Box flexDirection="row" gap="xs" hover={{ scope: group, backgroundColor: ROUNDED.borderColor }}>
+          {children}
+        </Box>
+      ) : (
+        children
+      )}
     </Box>
   )
 }

@@ -87,13 +87,13 @@ function templatePrompt(settings: Settings, parts: readonly ModelPart[], room: n
 // The parts as the template needs them, refused when the model left its lists.
 function messageFromParts(text: string, settings: Settings, parts: readonly ModelPart[], repo: Repo): Draft {
   const answer = parseParts(text, parts)
-  if (!answer) throw new Error('The model did not answer in the expected shape. Press ✦ Generate again.')
+  if (!answer) throw new Error('The model did not answer in the expected shape. Press Generate again.')
   if (settings.types && answer.type !== undefined && !settings.types.includes(answer.type.trim())) {
-    throw new Error(`The model chose the type "${answer.type}", which is not in message.types. Press ✦ Generate again.`)
+    throw new Error(`The model chose the type "${answer.type}", which is not in message.types. Press Generate again.`)
   }
   const scope = answer.scope?.trim() ?? ''
   if (settings.scopes && scope && !settings.scopes.includes(scope)) {
-    throw new Error(`The model chose the scope "${scope}", which is not in message.scopes. Press ✦ Generate again.`)
+    throw new Error(`The model chose the scope "${scope}", which is not in message.scopes. Press Generate again.`)
   }
 
   return fillMessage(settings.subject ?? '{summary}', settings.body, {

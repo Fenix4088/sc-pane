@@ -1,9 +1,11 @@
-// One commit row of the graph: lanes, ref labels, the subject (the click target) and a short age (FR-GR-4, FR-GR-5).
+// One commit row of the graph: lanes, ref labels, the subject and a short age (FR-GR-4, FR-GR-5). On a desktop the whole
+// row is the click target (NFR-16); elsewhere the subject is.
 import type { GraphCommit } from '../../../types'
-import { ON_TONE, TINT } from '../../constants'
+import { ON_TONE } from '../../constants'
 import { laneCells, laneTone } from '../../helpers/lanes'
 import { middleCut, shortAge, shortSubject } from '../../helpers/text'
 import type { Kit, LaneCell, LaneRow, OnPress, RefPill } from '../../types'
+import { RowButton } from '../common'
 
 type Props = {
   kit: Kit
@@ -14,21 +16,22 @@ type Props = {
   pills: RefPill[]
   // The pane's width in cells, to cut the subject so the row stays one line.
   columns: number
-  isSelected: boolean
   onSelect: OnPress
 }
 
 export function GraphRow(props: Props) {
   const { Box, Text, Button } = props.kit
-  const { commit, lane, lanes, isSelected } = props
-  // Labels give way to the subject: one in a narrow pane, two in a wide one, each cut to a third of the row.
+  const { kit, commit, lane, lanes } = props
+  // Labels give way to the subject: one in a narrow pane, two in a wide one, each cut to a third of the row. On a
+  // desktop, where the subject is Text that cuts itself, they give way no further.
   const shown = props.pills
     .slice(0, props.columns >= 80 ? 2 : 1)
     .map(pill => ({ ...pill, text: middleCut(pill.text, Math.max(12, Math.floor(props.columns / 3))) }))
   const extra = props.pills.length - shown.length
   const tone = laneTone(lane?.col ?? 0)
   const pillChars = shown.reduce((sum, pill) => sum + pill.text.length + 3, 0) + (extra > 0 ? 4 : 0)
-  const subject = shortSubject(commit.subject, Math.max(16, props.columns - lanes * 2 - pillChars - 8))
+  const subject = shortSubject(commit.subject, Math.max(16, props.columns - lanes * 2 - pillChars - 8)) || '(no message)'
+  const id = `commit:${commit.hash}`
 
   return (
     <Box
@@ -36,11 +39,11 @@ export function GraphRow(props: Props) {
       flexDirection="row"
       alignItems="center"
       gap="sm"
-      backgroundColor={isSelected && props.kit.isDesktop ? TINT.selected : undefined}
+      paddingX={rowPadding(kit)}
     >
-      <Lanes kit={props.kit} cells={lane ? laneCells(lane, lanes) : []} lanes={lanes} />
+      <Lanes kit={kit} cells={lane ? laneCells(lane, lanes) : []} lanes={lanes} />
       {shown.map(pill => (
-        <Box flexShrink={1}>
+        <Box flexShrink={kit.isDesktop ? 0 : 1}>
           {pill.isHead ? (
             <Text size="footnote" weight="semibold" color={ON_TONE} backgroundColor={tone} wrap="truncate-middle">
               {` ${pill.text} `}
@@ -58,15 +61,21 @@ export function GraphRow(props: Props) {
         </Text>
       )}
       <Box flexGrow={1} flexShrink={1}>
-        <Button key={`commit:${commit.hash}`} label={subject || '(no message)'} plain onPress={props.onSelect} />
+        {kit.isDesktop ? <Text wrap="truncate-end">{subject}</Text> : <Button key={id} label={subject} plain onPress={props.onSelect} />}
       </Box>
       <Box width={4} flexShrink={0} justifyContent="flex-end">
         <Text size="footnote" dimColor tabular>
           {shortAge(commit.when)}
         </Text>
       </Box>
+      {kit.isDesktop && <RowButton kit={kit} id={id} name={subject} onPress={props.onSelect} />}
     </Box>
   )
+}
+
+// A desktop row's highlight has room at its sides. The open commit's lines take the same, so their lanes stay in line.
+export function rowPadding(kit: Kit): number {
+  return kit.isDesktop ? 1 : 0
 }
 
 // Coloured box-drawing text, two cells per lane; the block never shrinks.

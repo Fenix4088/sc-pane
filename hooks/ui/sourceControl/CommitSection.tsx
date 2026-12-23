@@ -5,7 +5,7 @@ import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT } from '../../consta
 import { messageText, plural } from '../../helpers/text'
 import { rewriteBlock, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { MenuCard, type MenuEntry } from '../common'
+import { IconButton, MenuCard, type MenuEntry } from '../common'
 
 export type CommitActions = {
   editMessage: (value: string) => void
@@ -52,7 +52,7 @@ export function CommitSection(props: Props) {
 
 // COMMIT MESSAGE with ✦ Generate right beside it, above the box, as the design sets them (FR-MSG-1, FR-MSG-2).
 function MessageHeader(props: Props) {
-  const { Box, Text, Button } = props.kit
+  const { Box, Text } = props.kit
   const { kit, actions } = props
   const hasChanges = props.repo.staged.length + props.repo.unstaged.length > 0
 
@@ -61,9 +61,11 @@ function MessageHeader(props: Props) {
       <Text size="caption" weight="semibold" dimColor>
         COMMIT MESSAGE
       </Text>
-      <Button
-        key="generate"
-        label="✦ Generate"
+      <IconButton
+        kit={kit}
+        id="generate"
+        icon="sparkles"
+        text="Generate"
         hotkey={shortcut(kit, 'g')}
         dimColor={!hasChanges}
         onPress={hasChanges ? actions.generate : actions.tell('No changes to describe.')}
@@ -135,7 +137,7 @@ function CommitButton(props: Props) {
         dimColor={!hasChanges}
         onPress={hasChanges ? actions.commit : actions.tell(NOTHING_TO_COMMIT)}
       />
-      <Button key="commit-menu" label="▾" onPress={actions.toggleMenu} />
+      <IconButton kit={props.kit} id="commit-menu" icon="chevronDown" name="More commit options" onPress={actions.toggleMenu} />
     </Box>
   )
 }

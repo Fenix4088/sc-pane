@@ -45,7 +45,7 @@ export async function runHooksCommand($: EngineInterface) {
 
 // Answers a pane command that threw or ran out of time, so the person sees why instead of a skipped hook.
 export function commandFailed() {
-  return { text: 'Could not open the pane. Run the command again, or press ↻ in the pane if it opened.' }
+  return { text: 'Could not open the pane. Run the command again, or refresh the pane if it opened.' }
 }
 
 // ↻ on Source Control and on Git hooks: the repository, the sc-pane.json files, the hooks and the open diff read

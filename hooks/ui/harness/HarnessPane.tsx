@@ -16,7 +16,7 @@ import {
   toggleHarnessItem,
   viewHarnessFile,
 } from '../../actions/harness'
-import { HARNESS_SECTIONS, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, TINT } from '../../constants'
+import { HARNESS_SECTIONS, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, ROUNDED, TINT } from '../../constants'
 import {
   formatTokens,
   harnessSummary,
@@ -28,10 +28,10 @@ import {
   sourceLabel,
 } from '../../helpers/harness'
 import { errorText } from '../../helpers/text'
-import { plainOnTerminal, shortcut } from '../../helpers/view'
+import { plainOnTerminal } from '../../helpers/view'
 import { clearNotice, readHarnessView, run, setNotice, setUi } from '../../store'
 import type { Kit, OnPress } from '../../types'
-import { ConfirmCard, TopBar, Toast, type TabActions } from '../common'
+import { BackButton, ConfirmCard, IconButton, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { SectionHeader } from '../sourceControl/SectionHeader'
 
 type Tone = 'success' | 'warning' | 'dim'
@@ -64,7 +64,7 @@ export type ItemActions = {
 }
 
 export async function drawHarness($: EngineInterface, kit: Kit) {
-  const { Box, Button } = kit
+  const { Box } = kit
   const { busy, notice, ui, harness, file } = await readHarnessView($)
 
   const act = (label: string, action: () => Promise<void>) => () => {
@@ -91,13 +91,7 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
   }
   const topBar = (
     <TopBar kit={kit} tab="harness" actions={tabs}>
-      <Button
-        key="harness-refresh"
-        label="↻"
-        plain={plainOnTerminal(kit)}
-        hotkey={shortcut(kit, 'r')}
-        onPress={act('Reading the harness…', () => refreshHarnessAll($))}
-      />
+      <RefreshButton kit={kit} id="harness-refresh" onPress={act('Reading the harness…', () => refreshHarnessAll($))} />
     </TopBar>
   )
   const toast = <Toast kit={kit} busy={busy} notice={notice} onDismiss={() => void clearNotice($)} onDetails={showHooks} />
@@ -216,8 +210,20 @@ function Empty(props: { kit: Kit }) {
   )
 }
 
-// A row's press target: the name in a plain Button card, its label and tokens beside it; open, a translucent blue
-// ground on desktop with the details under it (FR-HARN-4, FR-HARN-5).
+// What a row and its details stand on: open, a translucent blue ground on desktop (FR-HARN-5).
+function RowGround(props: { kit: Kit; id: string; isOpen: boolean; children?: JSX.Children }) {
+  const { Box } = props.kit
+  const { kit, id, isOpen } = props
+  const ground = kit.isDesktop && isOpen ? { ...ROUNDED, padding: 0, backgroundColor: TINT.selected } : {}
+
+  return (
+    <Box key={`harness-row:${id}`} flexDirection="column" gap="xs" {...ground} paddingBottom={isOpen ? 'xs' : undefined}>
+      {props.children}
+    </Box>
+  )
+}
+
+// An item's row, which opens under itself: its name, then its label and tokens (FR-HARN-4).
 function Row(props: {
   kit: Kit
   id: string
@@ -228,71 +234,139 @@ function Row(props: {
   onToggle: OnPress
   children?: JSX.Children
 }) {
-  const { Box, Text, Button } = props.kit
-  const { isDesktop } = props.kit
+  const { Box, Text } = props.kit
+  const { kit, id, name, label, tokens, isOpen, onToggle } = props
 
   return (
-    <Box
-      key={`harness-row:${props.id}`}
-      flexDirection="column"
-      gap="xs"
-      backgroundColor={isDesktop && props.isOpen ? TINT.selected : undefined}
-      paddingBottom={props.isOpen ? 'xs' : undefined}
-    >
-      <Box flexDirection="row" gap="sm" alignItems="center" hover={isDesktop && !props.isOpen ? { backgroundColor: TINT.hover } : undefined}>
-        <Box flexGrow={1} flexShrink={1}>
-          <Button key={`harness-item:${props.id}`} plain onPress={props.onToggle}>
-            <Box flexDirection="row">
-              <Box flexShrink={1}>
-                <Text wrap="truncate-end">{props.name}</Text>
-              </Box>
-            </Box>
-          </Button>
+    <RowGround kit={kit} id={id} isOpen={isOpen}>
+      <PressRow
+        kit={kit}
+        id={`harness-item:${id}`}
+        row={`harness-line:${id}`}
+        name={name}
+        onPress={onToggle}
+        aside={[
+          <Text size="footnote" {...toneProps(label.tone)}>
+            {label.text}
+          </Text>,
+          tokens !== null && (
+            <Text mono dimColor tabular>
+              {formatTokens(tokens)}
+            </Text>
+          ),
+        ]}
+      >
+        <Box flexShrink={1}>
+          <Text wrap="truncate-end">{name}</Text>
         </Box>
-        <Text size="footnote" color={props.label.tone === 'dim' ? undefined : props.label.tone} dimColor={props.label.tone === 'dim'}>
-          {props.label.text}
-        </Text>
-        {props.tokens !== null && (
-          <Text mono dimColor tabular>
-            {formatTokens(props.tokens)}
+      </PressRow>
+      {isOpen && props.children}
+    </RowGround>
+  )
+}
+
+// A hook's, a plugin's or a server's row: its name and state, and a second line across the row, cut to fit. Open, that
+// line reads in full, with the details under it (FR-HARN-4).
+function TwoLineRow(props: {
+  kit: Kit
+  id: string
+  button: string
+  name: string
+  matcher?: string
+  label: { text: string; tone: Tone }
+  detail: string
+  isDetailMono?: boolean
+  isOpen: boolean
+  onToggle: OnPress
+  children?: JSX.Children
+}) {
+  const { Box, Text } = props.kit
+  const { kit, id, button, name, matcher, label, detail, isDetailMono, isOpen, onToggle } = props
+  const look = isDetailMono ? ({ mono: true } as const) : ({ size: 'footnote', dimColor: true } as const)
+
+  return (
+    <RowGround kit={kit} id={id} isOpen={isOpen}>
+      <PressRow
+        kit={kit}
+        id={button}
+        row={`harness-line:${id}`}
+        name={name}
+        onPress={onToggle}
+        aside={
+          <Text size="footnote" {...toneProps(label.tone)}>
+            {label.text}
           </Text>
-        )}
-      </Box>
-      {props.isOpen && props.children}
-    </Box>
+        }
+        below={
+          isOpen ? null : (
+            <Text {...look} wrap="truncate-end">
+              {detail}
+            </Text>
+          )
+        }
+      >
+        <Box flexShrink={matcher ? 0 : 1}>
+          <Text wrap="truncate-end">{name}</Text>
+        </Box>
+        {matcher ? (
+          <Box flexShrink={1}>
+            <Text mono dimColor wrap="truncate-end">
+              {matcher}
+            </Text>
+          </Box>
+        ) : null}
+      </PressRow>
+      {isOpen && (
+        <Box flexDirection="column" paddingX={1}>
+          <Text {...look}>{detail}</Text>
+          {props.children}
+        </Box>
+      )}
+    </RowGround>
   )
 }
 
 // An open item: what it is, where it is, why it is not loaded, and what can be done with it (FR-HARN-5 to 8).
 function ItemDetails(props: { kit: Kit; item: HarnessItem; isCopied: boolean; actions: ItemActions }) {
   const { Box, Text, Button } = props.kit
-  const { item, actions } = props
+  const { kit, item, isCopied, actions } = props
+  const plain = plainOnTerminal(kit)
   const folder = (item.path ?? '').split('/').at(-2) ?? item.name
 
   return (
     <Box flexDirection="column" gap="xs" paddingX={1}>
       {item.description && <Text>{item.description}</Text>}
-      {item.shownPath && (
-        <Text mono dimColor>
-          {item.shownPath}
-        </Text>
-      )}
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        {item.shownPath && (
+          <Box flexShrink={1}>
+            <Text mono dimColor>
+              {item.shownPath}
+            </Text>
+          </Box>
+        )}
+        <Box flexDirection="row" flexShrink={0} gap="xs">
+          <IconButton kit={kit} id="harness-view" icon="fileText" name="View file" plain={plain} dimColor={!item.path} onPress={actions.view(item)} />
+          <IconButton
+            kit={kit}
+            id="harness-copy"
+            icon={isCopied ? 'check' : 'copy'}
+            name={isCopied ? 'Copied' : 'Copy path'}
+            plain={plain}
+            dimColor={!item.path}
+            onPress={actions.copy(item)}
+          />
+        </Box>
+      </Box>
       {item.reason && (
         <Text size="footnote" color="warning">
           {item.reason}
         </Text>
       )}
-      <Box flexDirection="row" flexWrap="wrap" gap="sm">
-        {item.isLinkable && <Button key="harness-link" label="Link into .claude/skills" variant="primary" onPress={actions.link(item)} />}
-        <Button key="harness-view" label="View file" plain={plainOnTerminal(props.kit)} dimColor={!item.path} onPress={actions.view(item)} />
-        <Button
-          key="harness-copy"
-          label={props.isCopied ? 'Copied' : 'Copy path'}
-          plain={plainOnTerminal(props.kit)}
-          dimColor={!item.path}
-          onPress={actions.copy(item)}
-        />
-      </Box>
+      {item.isLinkable && (
+        <Box flexDirection="row">
+          <Button key="harness-link" label="Link into .claude/skills" variant="primary" onPress={actions.link(item)} />
+        </Box>
+      )}
       {item.isLinkable && (
         <Text size="footnote" dimColor>
           {`Link adds .claude/skills/${folder} as a link to the folder in .agents/skills, so the skill follows its updates.`}
@@ -337,7 +411,7 @@ function InstructionList(props: {
   actions: ItemActions
   onToggle: (id: string) => OnPress
 }) {
-  const { Box, Button, Text } = props.kit
+  const { Box, Text } = props.kit
   const own = props.items.filter(one => one.source !== 'auto')
   const auto = props.items.filter(one => one.source === 'auto')
   if (props.items.length === 0) return <Empty kit={props.kit} />
@@ -358,16 +432,24 @@ function InstructionList(props: {
         >
           <Box flexDirection="column" paddingX={1}>
             {auto.slice(0, LIST_LIMIT).map(item => (
-              <Box flexDirection="row" gap="sm" alignItems="center">
-                <Box flexGrow={1} flexShrink={1}>
-                  <Button key={`harness-auto:${item.id}`} label={item.name} plain onPress={props.actions.view(item)} />
+              <PressRow
+                kit={props.kit}
+                id={`harness-auto:${item.id}`}
+                row={`harness-line:${item.id}`}
+                name={item.name}
+                onPress={props.actions.view(item)}
+                aside={
+                  item.tokens !== null && (
+                    <Text mono dimColor tabular>
+                      {formatTokens(item.tokens)}
+                    </Text>
+                  )
+                }
+              >
+                <Box flexShrink={1}>
+                  <Text wrap="truncate-end">{item.name}</Text>
                 </Box>
-                {item.tokens !== null && (
-                  <Text mono dimColor tabular>
-                    {formatTokens(item.tokens)}
-                  </Text>
-                )}
-              </Box>
+              </PressRow>
             ))}
           </Box>
         </Row>
@@ -378,45 +460,36 @@ function InstructionList(props: {
 
 // CLAUDE CODE HOOKS: two lines a hook, then why plugin hooks are missing (FR-HARN-4).
 function HookList(props: { kit: Kit; hooks: HarnessHook[]; openId: string | null; onToggle: (id: string) => OnPress }) {
-  const { Box, Text, Button } = props.kit
-  const { isDesktop } = props.kit
+  const { Box, Text } = props.kit
 
   return (
     <Box flexDirection="column" gap="sm">
       {props.hooks.length === 0 && <Empty kit={props.kit} />}
       {props.hooks.slice(0, LIST_LIMIT).map(hook => {
         const id = `hook:${hook.id}`
-        const isOpen = props.openId === id
 
         return (
-          <Box key={`harness-row:${id}`} flexDirection="column" backgroundColor={isDesktop && isOpen ? TINT.selected : undefined}>
-            <Box flexDirection="row" gap="sm" alignItems="center">
-              <Button key={`harness-hook:${hook.id}`} label={hook.event} plain onPress={props.onToggle(id)} />
-              <Box flexGrow={1} flexShrink={1}>
-                <Text mono dimColor wrap="truncate-end">
-                  {hook.matcher}
-                </Text>
-              </Box>
-              <Text size="footnote" dimColor>
-                {HOOK_SOURCE_LABEL[hook.source]}
-              </Text>
-            </Box>
-            <Text mono wrap={isOpen ? undefined : 'truncate-end'}>
-              {hook.command}
+          <TwoLineRow
+            kit={props.kit}
+            id={id}
+            button={`harness-hook:${hook.id}`}
+            name={hook.event}
+            matcher={hook.matcher}
+            label={{ text: HOOK_SOURCE_LABEL[hook.source], tone: 'dim' }}
+            detail={hook.command}
+            isDetailMono
+            isOpen={props.openId === id}
+            onToggle={props.onToggle(id)}
+          >
+            <Text size="footnote" dimColor>
+              {`From ${hook.file}`}
             </Text>
-            {isOpen && (
-              <Box flexDirection="column" paddingX={1}>
-                <Text size="footnote" dimColor>
-                  {`From ${hook.file}`}
-                </Text>
-                {hook.timeout !== null && (
-                  <Text size="footnote" dimColor>
-                    {`Timeout ${hook.timeout} s`}
-                  </Text>
-                )}
-              </Box>
+            {hook.timeout !== null && (
+              <Text size="footnote" dimColor>
+                {`Timeout ${hook.timeout} s`}
+              </Text>
             )}
-          </Box>
+          </TwoLineRow>
         )
       })}
       <More kit={props.kit} count={props.hooks.length - LIST_LIMIT} />
@@ -433,44 +506,36 @@ function toneProps(tone: Tone): { color?: 'success' | 'warning'; dimColor?: bool
 
 // PLUGINS: name and state, what it provides; open, the names of its skills, commands and agents (FR-HARN-4).
 function PluginList(props: { kit: Kit; plugins: HarnessPlugin[]; items: HarnessItem[]; openId: string | null; onToggle: (id: string) => OnPress }) {
-  const { Box, Text, Button } = props.kit
-  const { isDesktop } = props.kit
+  const { Box, Text } = props.kit
   if (props.plugins.length === 0) return <Empty kit={props.kit} />
 
   return (
     <Box flexDirection="column" gap="sm">
       {props.plugins.slice(0, LIST_LIMIT).map((plugin, index) => {
         const id = `plugin:${index}`
-        const isOpen = props.openId === id
         const state = PLUGIN_STATE[plugin.state] ?? { text: plugin.state, tone: 'dim' as const }
         const own = props.items.filter(one => one.source === 'plugin' && one.plugin === plugin.name)
 
         return (
-          <Box key={`harness-row:${id}`} flexDirection="column" backgroundColor={isDesktop && isOpen ? TINT.selected : undefined}>
-            <Box flexDirection="row" gap="sm" alignItems="center">
-              <Box flexGrow={1} flexShrink={1}>
-                <Button key={`harness-plugin:${index}`} label={plugin.name} plain onPress={props.onToggle(id)} />
-              </Box>
-              <Text size="footnote" {...toneProps(state.tone)}>
-                {state.text}
+          <TwoLineRow
+            kit={props.kit}
+            id={id}
+            button={`harness-plugin:${index}`}
+            name={plugin.name}
+            label={state}
+            detail={pluginDetail(plugin)}
+            isOpen={props.openId === id}
+            onToggle={props.onToggle(id)}
+          >
+            {own.length === 0 && (
+              <Text size="footnote" dimColor>
+                Nothing listed for it in this session.
               </Text>
-            </Box>
-            <Text size="footnote" dimColor>
-              {pluginDetail(plugin)}
-            </Text>
-            {isOpen && (
-              <Box flexDirection="column" paddingX={1}>
-                {own.length === 0 && (
-                  <Text size="footnote" dimColor>
-                    Nothing listed for it in this session.
-                  </Text>
-                )}
-                {own.slice(0, LIST_LIMIT).map(one => (
-                  <Text size="footnote">{`${one.kind === 'command' ? '' : `${one.kind} `}${one.name}`}</Text>
-                ))}
-              </Box>
             )}
-          </Box>
+            {own.slice(0, LIST_LIMIT).map(one => (
+              <Text size="footnote">{`${one.kind === 'command' ? '' : `${one.kind} `}${one.name}`}</Text>
+            ))}
+          </TwoLineRow>
         )
       })}
       <More kit={props.kit} count={props.plugins.length - LIST_LIMIT} />
@@ -480,53 +545,45 @@ function PluginList(props: { kit: Kit; plugins: HarnessPlugin[]; items: HarnessI
 
 // MCP SERVERS: name and state, tools and tokens; open, each tool, deferred ones dimmed (FR-HARN-4).
 function ServerList(props: { kit: Kit; servers: HarnessServer[]; openId: string | null; onToggle: (id: string) => OnPress }) {
-  const { Box, Text, Button } = props.kit
-  const { isDesktop } = props.kit
+  const { Box, Text } = props.kit
   if (props.servers.length === 0) return <Empty kit={props.kit} />
 
   return (
     <Box flexDirection="column" gap="sm">
       {props.servers.slice(0, LIST_LIMIT).map((server, index) => {
         const id = `server:${index}`
-        const isOpen = props.openId === id
         const state = SERVER_STATE[server.state] ?? { text: server.state, tone: 'dim' as const }
 
         return (
-          <Box key={`harness-row:${id}`} flexDirection="column" backgroundColor={isDesktop && isOpen ? TINT.selected : undefined}>
-            <Box flexDirection="row" gap="sm" alignItems="center">
-              <Box flexGrow={1} flexShrink={1}>
-                <Button key={`harness-server:${index}`} label={server.name} plain onPress={props.onToggle(id)} />
-              </Box>
-              <Text size="footnote" {...toneProps(state.tone)}>
-                {state.text}
+          <TwoLineRow
+            kit={props.kit}
+            id={id}
+            button={`harness-server:${index}`}
+            name={server.name}
+            label={state}
+            detail={serverDetail(server)}
+            isOpen={props.openId === id}
+            onToggle={props.onToggle(id)}
+          >
+            {server.tools.length === 0 && (
+              <Text size="footnote" dimColor>
+                No tools listed for it in this session.
               </Text>
-            </Box>
-            <Text size="footnote" dimColor>
-              {serverDetail(server)}
-            </Text>
-            {isOpen && (
-              <Box flexDirection="column" paddingX={1}>
-                {server.tools.length === 0 && (
-                  <Text size="footnote" dimColor>
-                    No tools listed for it in this session.
-                  </Text>
-                )}
-                {server.tools.slice(0, LIST_LIMIT).map(tool => (
-                  <Box flexDirection="row" gap="sm">
-                    <Box flexGrow={1} flexShrink={1}>
-                      <Text size="footnote" mono dimColor={!tool.isLoaded} wrap="truncate-end">
-                        {tool.name}
-                      </Text>
-                    </Box>
-                    <Text size="footnote" mono dimColor tabular>
-                      {tool.isLoaded ? formatTokens(tool.tokens) : 'deferred'}
-                    </Text>
-                  </Box>
-                ))}
-                <More kit={props.kit} count={server.tools.length - LIST_LIMIT} />
-              </Box>
             )}
-          </Box>
+            {server.tools.slice(0, LIST_LIMIT).map(tool => (
+              <Box flexDirection="row" gap="sm">
+                <Box flexGrow={1} flexShrink={1}>
+                  <Text size="footnote" mono dimColor={!tool.isLoaded} wrap="truncate-end">
+                    {tool.name}
+                  </Text>
+                </Box>
+                <Text size="footnote" mono dimColor tabular>
+                  {tool.isLoaded ? formatTokens(tool.tokens) : 'deferred'}
+                </Text>
+              </Box>
+            ))}
+            <More kit={props.kit} count={server.tools.length - LIST_LIMIT} />
+          </TwoLineRow>
         )
       })}
       <More kit={props.kit} count={props.servers.length - LIST_LIMIT} />
@@ -536,14 +593,14 @@ function ServerList(props: { kit: Kit; servers: HarnessServer[]; openId: string 
 
 // View file: the file as Markdown in place of the lists, with ‹ Back (FR-HARN-6).
 function FileView(props: { kit: Kit; topBar: JSX.Element; toast: JSX.Element | null; file: HarnessFile; onBack: OnPress }) {
-  const { Box, Text, Button, Markdown } = props.kit
+  const { Box, Text, Markdown } = props.kit
   const { file } = props
 
   return (
     <Box flexDirection="column" gap="lg">
       {props.topBar}
       <Box flexDirection="row">
-        <Button key="harness-back" label="‹ Back" plain={plainOnTerminal(props.kit)} hotkey={shortcut(props.kit, 'b')} onPress={props.onBack} />
+        <BackButton kit={props.kit} id="harness-back" onPress={props.onBack} />
       </Box>
       <Box flexDirection="column">
         <Box flexDirection="row" gap="sm" alignItems="center">

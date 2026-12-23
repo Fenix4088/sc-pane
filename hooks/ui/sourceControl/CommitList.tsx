@@ -1,8 +1,10 @@
 // INCOMING and OUTGOING commits while the branch is ahead or behind, each on two lines: the subject, then the
 // hash, author and a short age (FR-CHG-6). Incoming arrows are blue, outgoing ones dimmed.
 import type { Commit } from '../../../types'
+import { ICON, TONE } from '../../constants'
 import { shortAge } from '../../helpers/text'
 import type { Kit, OnPress } from '../../types'
+import { LeadIcon } from '../common'
 import { SectionHeader } from './SectionHeader'
 
 type Props = {
@@ -27,9 +29,16 @@ export function CommitList(props: Props) {
       {props.isOpen &&
         commits.map(one => (
           <Box key={`${id}:${one.hash}`} flexDirection="row" gap="sm" alignItems="flex-start" paddingLeft={2}>
-            <Text color={direction === 'in' ? 'suggestion' : undefined} dimColor={direction === 'out'}>
-              {direction === 'in' ? '↓' : '↑'}
-            </Text>
+            <LeadIcon
+              kit={props.kit}
+              paths={direction === 'in' ? ICON.arrowDown : ICON.arrowUp}
+              alt={direction === 'in' ? 'Incoming' : 'Outgoing'}
+              tone={direction === 'in' ? TONE.blue : TONE.muted}
+            >
+              <Text color={direction === 'in' ? 'suggestion' : undefined} dimColor={direction === 'out'}>
+                {direction === 'in' ? '↓' : '↑'}
+              </Text>
+            </LeadIcon>
             <Box flexDirection="column" flexGrow={1} flexShrink={1}>
               <Text wrap="truncate-end">{one.subject}</Text>
               <Text size="footnote" dimColor wrap="truncate-end">

@@ -20,11 +20,10 @@ import { MAX_LANES } from '../../constants'
 import { graphScopeOptions, refPills, remoteNames } from '../../helpers/branches'
 import { layoutLanes } from '../../helpers/lanes'
 import { errorText } from '../../helpers/text'
-import { plainOnTerminal, shortcut } from '../../helpers/view'
 import { clearNotice, readGraphView, run, setGraph, setNotice, setUi } from '../../store'
 import type { Kit } from '../../types'
-import { TopBar, Toast, type TabActions } from '../common'
-import { CommitPanel, type CommitPanelActions } from './CommitPanel'
+import { RefreshButton, TopBar, Toast, type TabActions } from '../common'
+import { CommitPanel, OpenCommit, type CommitPanelActions } from './CommitPanel'
 import { GraphRow } from './GraphRow'
 
 export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
@@ -54,7 +53,7 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   }
   const topBar = (
     <TopBar kit={kit} tab="graph" actions={tabs}>
-      <Button key="graph-refresh" label="↻" plain={plainOnTerminal(kit)} hotkey={shortcut(kit, 'r')} onPress={reread} />
+      <RefreshButton kit={kit} id="graph-refresh" onPress={reread} />
     </TopBar>
   )
   const toast = <Toast kit={kit} busy={busy} notice={notice} onDismiss={() => void clearNotice($)} onDetails={showHooks} />
@@ -117,8 +116,7 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
         <Text dimColor>No commits yet.</Text>
       ) : (
         <Box flexDirection="column">
-          {commits.flatMap((commit, index) => {
-            const isSelected = graph.selected === commit.hash
+          {commits.map((commit, index) => {
             const row = (
               <GraphRow
                 kit={kit}
@@ -127,26 +125,27 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
                 lanes={lanes}
                 pills={refPills(commit.refs, remotes)}
                 columns={columns}
-                isSelected={isSelected}
                 onSelect={select(commit.hash)}
               />
             )
 
-            return isSelected
-              ? [
-                  row,
-                  <CommitPanel
-                    kit={kit}
-                    commit={commit}
-                    lane={laid[index]}
-                    lanes={lanes}
-                    columns={columns}
-                    branch={repo.branch}
-                    graph={graph}
-                    actions={panelActions(commit)}
-                  />,
-                ]
-              : [row]
+            return graph.selected === commit.hash ? (
+              <OpenCommit kit={kit} hash={commit.hash}>
+                {row}
+                <CommitPanel
+                  kit={kit}
+                  commit={commit}
+                  lane={laid[index]}
+                  lanes={lanes}
+                  columns={columns}
+                  branch={repo.branch}
+                  graph={graph}
+                  actions={panelActions(commit)}
+                />
+              </OpenCommit>
+            ) : (
+              row
+            )
           })}
         </Box>
       )}

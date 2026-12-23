@@ -8,13 +8,14 @@ import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
 import { refreshWithSettings } from '../../actions/panes'
+import { ICON, TONE } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { ageFrom, isRunEvent, RUN_EVENTS, trustQuestion } from '../../helpers/gitHooks'
 import { errorText } from '../../helpers/text'
-import { plainOnTerminal, shortcut } from '../../helpers/view'
+import { plainOnTerminal } from '../../helpers/view'
 import { clearNotice, readPaneView, run, setNotice, setUi } from '../../store'
 import type { ConfigOptions, Kit, OnPress } from '../../types'
-import { ConfirmCard, TopBar, Toast, type TabActions } from '../common'
+import { ConfirmCard, Icon, IconButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { SectionHeader } from '../sourceControl/SectionHeader'
 
 type Tone = 'success' | 'warning' | 'dim'
@@ -31,7 +32,7 @@ function statusOf(hook: GitHook, state: GitHooksState, settings: HookSettings, n
   const last: HookRun | undefined = state.runs[hook.event]
   if (!last) return { text: 'Not run yet', tone: 'dim' }
 
-  return last.isOk ? { text: `✓ Passed ${ageFrom(last.at, now)}`, tone: 'success' } : { text: `Failed ${ageFrom(last.at, now)}`, tone: 'warning' }
+  return last.isOk ? { text: `Passed ${ageFrom(last.at, now)}`, tone: 'success' } : { text: `Failed ${ageFrom(last.at, now)}`, tone: 'warning' }
 }
 
 // The file that set a hooks value, as the tab names it.
@@ -83,13 +84,13 @@ function stateLine(state: GitHooksState, settings: HookSettings): Line | null {
     name: null,
     text:
       folder === '.husky'
-        ? "Husky's hooks are in .husky, but git isn't using that folder yet, so nothing runs. Run npm install to set Husky up, then press ↻."
+        ? "Husky's hooks are in .husky, but git isn't using that folder yet, so nothing runs. Run npm install to set Husky up, then refresh."
         : `The hooks in ${folder} aren't in the folder git uses (${state.gitFolder ?? '.git/hooks'}), so nothing runs.`,
   }
 }
 
 export async function drawGitHooks($: EngineInterface, kit: Kit, options: ConfigOptions) {
-  const { Box, Text, Button } = kit
+  const { Box, Text } = kit
   const { stored, repo, busy, notice, ui, config, gitHooks } = await readPaneView($)
   const settings = (config.settings ?? DEFAULT_SETTINGS).hooks
   let now = 0
@@ -116,13 +117,7 @@ export async function drawGitHooks($: EngineInterface, kit: Kit, options: Config
   }
   const topBar = (
     <TopBar kit={kit} tab="hooks" actions={tabs}>
-      <Button
-        key="hooks-refresh"
-        label="↻"
-        plain={plainOnTerminal(kit)}
-        hotkey={shortcut(kit, 'r')}
-        onPress={() => void run($, 'Reading hooks…', () => refreshWithSettings($, options))}
-      />
+      <RefreshButton kit={kit} id="hooks-refresh" onPress={() => void run($, 'Reading hooks…', () => refreshWithSettings($, options))} />
     </TopBar>
   )
   const toast = <Toast kit={kit} busy={busy} notice={notice} onDismiss={() => void clearNotice($)} />
@@ -245,6 +240,22 @@ function StateLine(props: { kit: Kit; line: Line; tools: string[]; onReset: OnPr
   )
 }
 
+// A hook's state on the right of its title row; a pass leads with the tick (✓ where no icon is drawn).
+function HookStatus(props: { kit: Kit; status: { text: string; tone: Tone } }) {
+  const { Box, Text, Svg } = props.kit
+  const { text, tone } = props.status
+  const isPassed = tone === 'success'
+
+  return (
+    <Box flexDirection="row" gap="xs" alignItems="center" flexShrink={0}>
+      {isPassed && <Icon kit={props.kit} paths={ICON.check} alt="Passed" tone={TONE.green} />}
+      <Text size="footnote" color={tone === 'dim' ? undefined : tone} dimColor={tone === 'dim'}>
+        {isPassed && !Svg ? `✓ ${text}` : text}
+      </Text>
+    </Box>
+  )
+}
+
 // One hook: its event and status, the file, what it runs (lint-staged's rules under it), and its last run's output.
 function HookItem(props: {
   kit: Kit
@@ -254,7 +265,7 @@ function HookItem(props: {
   isLive: boolean
   output: { run: HookRun; isOpen: boolean; onToggle: OnPress } | null
 }) {
-  const { Box, Text, Button } = props.kit
+  const { Box, Text } = props.kit
   const { hook, status, output } = props
 
   return (
@@ -265,9 +276,7 @@ function HookItem(props: {
             {hook.event}
           </Text>
         </Box>
-        <Text size="footnote" color={status.tone === 'dim' ? undefined : status.tone} dimColor={status.tone === 'dim'}>
-          {status.text}
-        </Text>
+        <HookStatus kit={props.kit} status={status} />
       </Box>
       <Text mono dimColor wrap="truncate-start">
         {hook.source}
@@ -287,9 +296,12 @@ function HookItem(props: {
       {output && (
         <Box flexDirection="column" gap="xs">
           <Box flexDirection="row">
-            <Button
-              key={`hooks-output:${props.id}`}
-              label={`${output.isOpen ? '▾' : '▸'} Output of the last run`}
+            <IconButton
+              kit={props.kit}
+              id={`hooks-output:${props.id}`}
+              icon={output.isOpen ? 'chevronDown' : 'chevronRight'}
+              name={`Output of the last run, ${output.isOpen ? 'open' : 'closed'}`}
+              text="Output of the last run"
               plain
               dimColor
               onPress={output.onToggle}

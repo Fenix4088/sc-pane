@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { On, ProcessRunResult } from 'claude-code'
 
+import { BUTTON, BUTTON_ICON, ICON, INK, PRIMARY, ROUNDED, TINT } from '../hooks/constants'
 import { refPills } from '../hooks/helpers/branches'
 import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
 import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/diff'
@@ -19,6 +20,7 @@ import {
 } from '../hooks/helpers/template'
 import { draftOf, messageText, middleCut, shortAge, shortDir, shortSubject, wrapText } from '../hooks/helpers/text'
 import { fileTree } from '../hooks/helpers/tree'
+import { liveSvg } from '../hooks/helpers/view'
 
 const PANE = {
   plugin: 'sc-pane',
@@ -35,6 +37,59 @@ const PANE = {
 } as const
 
 const SURFACES = ['desktop', 'terminal'] as const
+
+type DrawnNode = {
+  type?: string
+  hover?: Record<string, unknown>
+  props?: { key?: string; label?: string; source?: string; alt?: string; plain?: true; variant?: string; height?: number; color?: string; backgroundColor?: string; display?: string; wrap?: string }
+  children?: unknown[]
+}
+
+// Every element of a drawn tree, parents first.
+function nodesOf(tree: unknown): DrawnNode[] {
+  if (typeof tree !== 'object' || tree === null) return []
+  const node = tree as DrawnNode
+
+  return [node, ...(node.children ?? []).flatMap(nodesOf)]
+}
+
+// The names of the Lucide icons drawn in a tree, or in the icon button with a key, each once (NFR-15). The empty
+// drawing that an icon-only button holds is not an icon.
+function iconsIn(tree: unknown, key?: string): (string | undefined)[] {
+  const within = key === undefined ? tree : nodesOf(tree).find(node => node.props?.key === `icon:${key}`)
+  const shapes = nodesOf(within)
+    .filter(node => node.type === 'Svg')
+    .map(node => node.props?.source?.replace(/^<svg[^>]*>|<style>.*<\/style>|<\/?g>|<\/svg>$/g, ''))
+    .filter(shape => shape !== '')
+
+  return [...new Set(shapes.map(shape => Object.entries(ICON).find(([, known]) => known === shape)?.[0]))]
+}
+
+// How a Button is drawn on a desktop: `live`, an icon alone with no ground, moving under the pointer; else `grey` or
+// `bare`. A grey one with an icon draws its own ground at the native button's height, since a desktop pads its own
+// around a card and makes it 10 px taller (NFR-15).
+function chromeOf(tree: unknown, key: string): 'live' | 'grey' | 'bare' {
+  const button = nodesOf(tree).find(node => node.type === 'Button' && node.props?.key === key)
+  const live = nodesOf(tree).find(node => node.type === 'Box' && node.props?.key === `icon:${key}`)
+  if (live && nodesOf(live).includes(button as DrawnNode)) {
+    expect([key, button?.props?.plain, nodesOf(live).some(node => node.props?.backgroundColor)]).toEqual([key, true, false])
+
+    return 'live'
+  }
+  const card = nodesOf(button).find(node => node.type === 'Box')
+  if (!card) return button?.props?.plain ? 'bare' : 'grey'
+
+  expect([key, button?.props?.plain]).toEqual([key, true])
+  const isGrey = card.props?.backgroundColor === BUTTON.ground
+  expect([key, card.props?.height]).toEqual([key, isGrey ? 1.4 : 1])
+
+  return isGrey ? 'grey' : 'bare'
+}
+
+// What an icon button shows: its label (words on desktop, the text glyph elsewhere) and its icons (NFR-15).
+function faceOf(tree: unknown, key: string): { label?: string; icons: (string | undefined)[] } {
+  return { label: nodesOf(tree).find(node => node.type === 'Button' && node.props?.key === key)?.props?.label, icons: iconsIn(tree, key) }
+}
 
 function status(ab: string, entries: string[], head = 'feature/scm'): string {
   return [
@@ -401,7 +456,7 @@ test('FR-GR-1 to 9 the Graph tab walks the chosen refs and acts on a commit open
     expect(await ui.find({ text: '○' })).toBeDefined()
     expect(await ui.find({ text: '╮' })).toBeDefined()
     // A long subject is cut to keep the row on one line; the open commit shows all of it.
-    const cut = (await ui.find({ key: 'commit:bbb2222' }))?.text ?? ''
+    const cut = String((await ui.find({ key: 'commit:bbb2222' }))?.props.label ?? '')
     expect(cut.startsWith('Merge pull request #2')).toBe(true)
     expect(cut.endsWith('…')).toBe(true)
 
@@ -660,7 +715,7 @@ test('FR-CHG-1 FR-CHG-2 FR-MSG-2 shows changes and commits a generated message',
     // Ahead and behind: the state line, Sync with its counts, and what Sync will do.
     expect(await ui.find({ text: '● Diverged from' })).toBeDefined()
     expect(await ui.find({ text: 'origin/feature/scm' })).toBeDefined()
-    expect((await ui.find({ key: 'sync' }))?.text).toBe('↻ Sync ↓3 ↑2')
+    expect((await ui.find({ key: 'sync' }))?.props.label).toBe(surface === 'desktop' ? 'Sync: pull 3, push 2' : '↻ Sync ↓3 ↑2')
     expect(await ui.find({ text: 'Sync pulls 3 commits, then pushes your 2.' })).toBeDefined()
     expect(await ui.find({ text: 'COMMIT MESSAGE' })).toBeDefined()
     // ✦ Generate sits on the COMMIT MESSAGE row, above the box.
@@ -672,20 +727,22 @@ test('FR-CHG-1 FR-CHG-2 FR-MSG-2 shows changes and commits a generated message',
     expect((await ui.find({ key: 'commit' }))?.text).toBe('Commit 1 staged')
     expect((await ui.find({ key: 'commit' }))?.props.variant).toBe('primary')
     expect(await ui.find({ key: 'toggle:staged' })).toBeDefined()
-    // An open section reads as a plain heading; pressing it collapses the section, and ▸ marks it closed.
-    expect((await ui.find({ key: 'toggle:changes' }))?.text).toBe('CHANGES')
+    // An open section reads as a plain heading; pressing it collapses the section, and a chevron (▸) marks it closed.
+    expect(faceOf(await ui.drawn(), 'toggle:changes')).toEqual({ label: 'CHANGES', icons: [] })
     await ui.press({ key: 'toggle:changes' })
-    expect((await ui.find({ key: 'toggle:changes' }))?.text).toBe('▸ CHANGES')
+    expect(faceOf(await ui.drawn(), 'toggle:changes')).toEqual(
+      surface === 'desktop' ? { label: 'CHANGES, closed', icons: ['chevronRight'] } : { label: '▸ CHANGES', icons: [] },
+    )
     expect(await ui.find({ key: 'stage:notes/new file.md' })).toBeUndefined()
     await ui.press({ key: 'toggle:changes' })
     expect(await ui.find({ key: 'unstage:src/Button.tsx' })).toBeDefined()
     expect(await ui.find({ key: 'stage:notes/new file.md' })).toBeDefined()
-    // A row's actions are bare icons everywhere; the section's actions stay the desktop's grey buttons.
+    // A row's and a section's actions are icons alone on a desktop, and bare glyphs on the terminal.
     for (const key of ['unstage:src/Button.tsx', 'discard:README.md', 'stage:notes/new file.md']) {
-      expect((await ui.find({ key }))?.props.plain).toBe(true)
+      expect(chromeOf(await ui.drawn(), key)).toBe(surface === 'desktop' ? 'live' : 'bare')
     }
     for (const key of ['unstage-all', 'discard-all', 'stage-all']) {
-      expect((await ui.find({ key }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+      expect(chromeOf(await ui.drawn(), key)).toBe(surface === 'desktop' ? 'live' : 'bare')
     }
     // A row leads with its status letter, then the name and its folder dimmed; tracked files end with line counts.
     expect((await ui.find({ key: 'changes:notes/new file.md' }))?.text).toMatch(/^U.*new file\.md.*notes/)
@@ -795,6 +852,270 @@ test('FR-CHG-4 discards only after the question card is confirmed', async ($, on
   }
 })
 
+test('NFR-15 a desktop draws Lucide icons, in Buttons too; VS Code keeps glyphs in Buttons and the terminal everywhere', async ($, on) => {
+  configFiles(on)
+  on('process.run', fakeGit([], () => STATUS))
+  // key: the icon a desktop draws, the words it reads out, and the label with its glyph everywhere else.
+  const faces: Record<string, [icon: string, name: string, glyph: string]> = {
+    refresh: ['rotateCw', 'Refresh', '↻'],
+    more: ['ellipsis', 'More actions', '⋯'],
+    fetch: ['arrowDownToLine', 'Fetch', '⤓'],
+    'remote-menu': ['ellipsis', 'More sync actions', '⋯'],
+    generate: ['sparkles', 'Generate', '✦ Generate'],
+    'commit-menu': ['chevronDown', 'More commit options', '▾'],
+    'unstage-all': ['minus', 'Unstage all', '−'],
+    'discard-all': ['undo2', 'Discard all changes', '↺'],
+    'stage-all': ['plus', 'Stage all', '+'],
+    'unstage:src/Button.tsx': ['minus', 'Unstage', '−'],
+    'discard:README.md': ['undo2', 'Discard', '↺'],
+    // An untracked file is deleted, so its icon says so.
+    'discard:notes/new file.md': ['trash2', 'Delete', '↺'],
+    'stage:README.md': ['plus', 'Stage', '+'],
+  }
+
+  for (const surface of ['desktop', 'vscode', 'terminal'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    const drawn = await ui.drawn()
+
+    for (const [key, [icon, name, glyph]] of Object.entries(faces)) {
+      expect([key, faceOf(drawn, key)]).toEqual([
+        key,
+        surface === 'desktop' ? { label: name, icons: [icon] } : { label: glyph, icons: [] },
+      ])
+    }
+    // Sync's counts have icons too.
+    expect(faceOf(drawn, 'sync')).toEqual(
+      surface === 'desktop'
+        ? { label: 'Sync: pull 3, push 2', icons: ['refreshCw', 'arrowDown', 'arrowUp'] }
+        : { label: '↻ Sync ↓3 ↑2', icons: [] },
+    )
+    // On their own, icons draw wherever there is SVG; each is a known Lucide icon and says what it means (OPEN-1).
+    const alone = iconsIn(drawn).filter(icon => icon === 'gitBranch' || icon === 'arrowDown' || icon === 'arrowUp')
+    expect(new Set(alone)).toEqual(new Set(surface === 'terminal' ? [] : ['gitBranch', 'arrowDown', 'arrowUp']))
+    expect(iconsIn(drawn)).not.toContain(undefined)
+    for (const glyph of [/^⎇$/, /^↓$/, /^↑$/]) expect((await ui.find({ text: glyph })) !== undefined).toBe(surface === 'terminal')
+    expect(nodesOf(drawn).filter(node => node.type === 'Svg' && !node.props?.alt)).toEqual([])
+
+    // The branch menu's Back is the one command with an icon.
+    await ui.press({ key: 'more' })
+    await ui.press({ key: 'more-branch' })
+    expect(faceOf(await ui.drawn(), 'more-back')).toEqual(
+      surface === 'desktop' ? { label: 'Back', icons: ['arrowLeft'] } : { label: '‹ Back', icons: [] },
+    )
+    await ui.press({ key: 'more' })
+    await ui.unmount()
+  }
+})
+
+test('NFR-15 an icon-only button is white or dark with the theme, moves under the pointer, and stays still when it cannot act', async ($, on) => {
+  configFiles(on)
+  on('process.run', fakeGit([], () => STATUS))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+
+  const partsOf = async (key: string) => {
+    const box = nodesOf(await ui.drawn()).find(node => node.props?.key === `icon:${key}`)
+
+    return (box?.children ?? []).map(child => {
+      const layer = child as DrawnNode
+      const source = nodesOf(layer).find(node => node.type === 'Svg')?.props?.source ?? ''
+
+      return { display: layer.props?.display, hover: layer.hover, moves: source.includes('@keyframes'), isInked: source.includes(INK.onDark) && source.includes(INK.onLight) }
+    })
+  }
+  // The still icon leaves the clipped Box as the moving one shows; the Button lies over both.
+  const still = { display: undefined, hover: { top: 3, bottom: -3 }, moves: false, isInked: true }
+  const moving = { display: 'none', hover: { display: 'flex' }, moves: true, isInked: true }
+  const press = { display: undefined, hover: undefined, moves: false, isInked: false }
+  for (const key of ['refresh', 'more', 'commit-menu', 'stage-all', 'stage:README.md']) {
+    expect([key, await partsOf(key)]).toEqual([key, [still, moving, press]])
+  }
+  // Previous at the first file can't act: faded, with nothing under the pointer.
+  await ui.press({ key: 'diff:staged:src/Button.tsx' })
+  expect(await partsOf('diff-prev')).toEqual([{ ...still, hover: undefined }, press])
+  expect(await partsOf('diff-next')).toEqual([still, moving, press])
+  await ui.press({ key: 'diff-back' })
+  await ui.unmount()
+
+  // Every icon's motion rests for a person who asked for less, and names nothing outside the drawing.
+  for (const { move } of Object.values(BUTTON_ICON)) {
+    const source = liveSvg(ICON.plus, 16, { move })
+    expect(source).toContain('@keyframes')
+    expect(source).toContain('@media (prefers-reduced-motion:reduce){*{animation:none!important}}')
+    expect(source).not.toMatch(/url\(|@import|\\/)
+  }
+})
+
+test('NFR-15 Sync and Publish draw the native primary button, their icons turning with its fill', async ($, on) => {
+  configFiles(on)
+  const unpublished = ['# branch.oid 1111111111111111111111111111111111111111', '# branch.head feature/scm', ''].join('\0')
+  let statusText = STATUS
+  on('process.run', async (_$, e) => (e.argv[1] === 'remote' ? ok('origin\n') : fakeGit([], () => statusText)(_$, e)))
+
+  for (const surface of ['desktop', 'vscode', 'terminal'] as const) {
+    for (const [key, text, glyph, words, icons] of [
+      ['sync', STATUS, '↻ Sync ↓3 ↑2', ['Sync', '3', '2'], 3],
+      ['publish', unpublished, '↑ Publish', ['Publish'], 1],
+    ] as const) {
+      statusText = text
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'refresh' })
+      const button = nodesOf(await ui.drawn()).find(node => node.type === 'Button' && node.props?.key === key)
+      expect([key, button?.props?.variant]).toEqual([key, 'primary'])
+      if (surface === 'desktop') {
+        const [fill, room] = nodesOf(button).filter(node => node.type === 'Box')
+        expect([fill?.props?.height, fill?.props?.backgroundColor, fill?.hover]).toEqual([1.4, PRIMARY.ground, { borderColor: PRIMARY.shade }])
+        expect(room?.hover).toEqual({ backgroundColor: PRIMARY.shade })
+        const sources = nodesOf(button).filter(node => node.type === 'Svg').map(node => node.props?.source ?? '')
+        expect(sources.map(source => source.includes(PRIMARY.ink.onDark) && source.includes(PRIMARY.ink.onLight))).toEqual(Array(icons).fill(true))
+        const texts = nodesOf(button).filter(node => node.type === 'Text')
+        expect(texts.map(node => [node.props?.color, node.children?.join('')])).toEqual(words.map(word => [PRIMARY.text, word]))
+      } else expect(button?.props?.label).toBe(glyph)
+      await ui.unmount()
+    }
+  }
+})
+
+test('NFR-16 on a desktop a row lights once, by the Button over it, and the current tab has the shape of a lit one', async ($, on) => {
+  configFiles(on)
+  on('process.run', fakeGit([], () => STATUS))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  const drawn = nodesOf(await ui.drawn())
+  const boxOf = (key: string) => drawn.find(node => node.type === 'Box' && node.props?.key === key)
+
+  const rows = drawn.filter(node => node.type === 'Box' && /^(staged|changes):/.test(node.props?.key ?? ''))
+  expect(rows.length).toBeGreaterThan(1)
+  const groups = rows.map(row => {
+    // The row has no ground of its own, and its words are under the Button, not in it.
+    expect(row.hover).toBeUndefined()
+    const button = nodesOf(row).find(node => node.type === 'Button' && node.props?.key === `diff:${row.props?.key}`)
+    expect(nodesOf(button).filter(node => node.type === 'Text')).toEqual([])
+    // Its actions light the ground that stands in for the Button's while the pointer is on them.
+    const lit = nodesOf(row).flatMap(node => (node.hover?.scope === undefined ? [] : [node.hover]))
+    expect(lit.map(hover => hover.backgroundColor)).toEqual([TINT.hover, ROUNDED.borderColor])
+    expect(new Set(lit.map(hover => hover.scope)).size).toBe(1)
+
+    return String(lit[0]?.scope)
+  })
+  // One group a row: a shared one would light two rows.
+  expect(new Set(groups).size).toBe(rows.length)
+  expect(groups.every(group => group.length <= 64)).toBe(true)
+
+  // The current tab and another are the same Box; only the current one has the ground, the colour of the app's light.
+  const { backgroundColor, key: _current, ...current } = boxOf('tab-face:changes')?.props ?? {}
+  const { key: _other, ...other } = boxOf('tab-face:graph')?.props ?? {}
+  expect(backgroundColor).toBe(TINT.hover)
+  expect(current).toEqual(other)
+  expect(current).toMatchObject(ROUNDED)
+  await ui.unmount()
+})
+
+test('NFR-16 FR-GR-5 FR-GR-7 on a desktop a commit row lights as one, and the open commit stands on one rounded ground', async ($, on) => {
+  configFiles(on)
+  on('process.run', async (_$, e) => {
+    if (e.argv[1] === 'log' && e.argv.includes('--graph')) return ok(GRAPH)
+    if (e.argv[1] === 'diff' && e.argv.includes('--name-status')) return ok('M\0src/a.ts\0')
+
+    return fakeGit([], () => STATUS)(_$, e)
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'tab-graph' })
+    await ui.press({ key: 'graph-refresh' })
+    const boxOf = async (key: string) => nodesOf(await ui.drawn()).find(node => node.type === 'Box' && node.props?.key === key)
+    const buttonsIn = (tree: unknown) => nodesOf(tree).filter(node => node.type === 'Button')
+    const isGround = (node: DrawnNode) => node.props?.backgroundColor === TINT.selected
+
+    // One Button a row. On a desktop it holds no words: the lanes, labels, subject and age are drawn under it.
+    const row = await boxOf('graph:ddd4444')
+    expect(buttonsIn(row).map(node => node.props?.key)).toEqual(['commit:ddd4444'])
+    expect(buttonsIn(row)[0]?.props?.label).toBe('Fix button')
+    const words = nodesOf(row).filter(node => node.type === 'Text').map(node => (node.children ?? []).join(''))
+    expect(words.includes('Fix button')).toBe(surface === 'desktop')
+    expect(await boxOf('open:ddd4444')).toBeUndefined()
+
+    // Open, the row and the panel share one ground, a layer drawn before them; the terminal has none.
+    await ui.press({ key: 'commit:ddd4444' })
+    const open = await boxOf('open:ddd4444')
+    const keys = buttonsIn(open).map(node => node.props?.key)
+    expect(keys).toContain('commit:ddd4444')
+    expect(keys).toContain('graph-revert')
+    const [first] = (open?.children ?? []) as DrawnNode[]
+    expect(nodesOf(open).filter(isGround)).toHaveLength(surface === 'desktop' ? 1 : 0)
+    if (surface === 'desktop') expect(first?.props).toMatchObject({ ...ROUNDED, position: 'absolute', backgroundColor: TINT.selected })
+
+    await ui.press({ key: 'commit:ddd4444' })
+    expect(await boxOf('open:ddd4444')).toBeUndefined()
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('NFR-16 FR-HARN-4 FR-HARN-5 a hook, plugin or server row lights as one, and opens with its second line in full', async ($, on) => {
+  harnessEngine(on, { copied: [], copies: [], runs: [] })
+  await openHarness($)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-harness' })
+
+    for (const [section, id, button, name, detail] of [
+      ['hooks', 'hook:project:PreToolUse:0:0', 'harness-hook:project:PreToolUse:0:0', 'PreToolUse', /^\.\/guard\.sh$/],
+      ['plugins', 'plugin:0', 'harness-plugin:0', undefined, / · /],
+      ['servers', 'server:0', 'harness-server:0', undefined, / · /],
+    ] as const) {
+      await ui.press({ key: `toggle:harness-${section}` })
+      const boxOf = async (key: string) => nodesOf(await ui.drawn()).find(node => node.type === 'Box' && node.props?.key === `${key}:${id}`)
+      const textsIn = (tree: unknown) => nodesOf(tree).filter(node => node.type === 'Text')
+      const isDetail = (node: DrawnNode) => detail.test((node.children ?? []).join(''))
+
+      const row = await boxOf('harness-row')
+      const face = nodesOf(row).find(node => node.type === 'Button' && node.props?.key === button)
+      expect(textsIn(row).filter(isDetail).map(node => node.props?.wrap)).toEqual(['truncate-end'])
+      if (surface === 'desktop') {
+        // One Button, two lines tall, over words it does not hold.
+        const line = await boxOf('harness-line')
+        expect(nodesOf(line).filter(node => node.type === 'Button')).toHaveLength(1)
+        expect(textsIn(face)).toEqual([])
+        expect(textsIn(line).some(isDetail)).toBe(true)
+        expect(nodesOf(face).find(node => node.type === 'Box')?.props?.height).toBe(2)
+        if (name) expect(face?.props?.label).toBe(name)
+      } else {
+        expect(textsIn(face).length).toBeGreaterThan(0)
+      }
+
+      await ui.press({ key: button })
+      const open = await boxOf('harness-row')
+      expect(textsIn(open).filter(isDetail).map(node => node.props?.wrap)).toEqual([undefined])
+      if (surface === 'desktop') expect(open?.props).toMatchObject({ ...ROUNDED, backgroundColor: TINT.selected })
+      await ui.press({ key: button })
+      await ui.press({ key: `toggle:harness-${section}` })
+    }
+
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('BR-5 NFR-15 the longest lists a pane draws, every row with its icons, are accepted', async ($, on) => {
+  configFiles(on)
+  const many = Array.from({ length: 60 }, (_, i) => [
+    `1 M. N... 100644 100644 100644 aaa bbb src/some/deep/folder/Staged${i}.tsx`,
+    `? src/some/deep/folder/Untracked${i}.tsx`,
+  ]).flat()
+  on('process.run', fakeGit([], () => status('+2 -3', many)))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(faceOf(await ui.drawn(), 'unstage:src/some/deep/folder/Staged49.tsx').icons).toEqual(['minus'])
+  expect(faceOf(await ui.drawn(), 'discard:src/some/deep/folder/Untracked49.tsx').icons).toEqual(['trash2'])
+  expect(await ui.find({ text: '…and 10 more' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on) => {
   configFiles(on)
   const calls: Call[] = []
@@ -816,9 +1137,9 @@ test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on)
   const network = calls.map(call => call.argv[1]).filter(command => command === 'pull' || command === 'push')
   expect(network).toEqual(['pull', 'push'])
   expect(await ui.find({ text: 'Synced: pulled 3 commits, then pushed 2.' })).toBeDefined()
-  // A result is a green ✓ and the message, with a grey ✕.
-  expect(await ui.find({ text: '✓' })).toBeDefined()
-  expect((await ui.find({ key: 'dismiss' }))?.props.plain).toBeUndefined()
+  // A result is a green tick and the message, with a ✕.
+  expect(nodesOf(await ui.drawn()).filter(node => node.type === 'Svg' && node.props?.alt === 'Done')).toHaveLength(1)
+  expect(chromeOf(await ui.drawn(), 'dismiss')).toBe('live')
 
   // Pull and Push on their own: ⋯ beside Sync, and the ⋯ menu.
   expect(await ui.find({ text: 'Sync pushes your 2 commits.' })).toBeDefined()
@@ -850,12 +1171,14 @@ test('FR-CHG-5 FR-BR-4 a clean, synced tree shows the empty state, Fetch, Pull a
 
     expect(await ui.find({ text: 'Up to date with' })).toBeDefined()
     expect(await ui.find({ text: 'origin/feature/scm' })).toBeDefined()
-    expect((await ui.find({ key: 'pull' }))?.text).toBe('↓ Pull 0')
-    expect((await ui.find({ key: 'push' }))?.text).toBe('↑ Push 0')
+    const isDesktop = surface === 'desktop'
+    expect(faceOf(await ui.drawn(), 'pull')).toEqual(isDesktop ? { label: 'Pull 0', icons: ['arrowDown'] } : { label: '↓ Pull 0', icons: [] })
+    expect(faceOf(await ui.drawn(), 'push')).toEqual(isDesktop ? { label: 'Push 0', icons: ['arrowUp'] } : { label: '↑ Push 0', icons: [] })
     expect((await ui.find({ key: 'pull' }))?.props.dimColor).toBe(true)
     expect((await ui.find({ key: 'push' }))?.props.dimColor).toBe(true)
     // Secondary buttons are the desktop's grey button, the bare label on the terminal.
-    expect((await ui.find({ key: 'refresh' }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+    expect(chromeOf(await ui.drawn(), 'refresh')).toBe(isDesktop ? 'live' : 'bare')
+    expect(chromeOf(await ui.drawn(), 'fetch')).toBe('grey')
     expect(await ui.find({ key: 'sync' })).toBeUndefined()
     // Hotkeys draw as key caps on desktop, which the design keeps for Commit alone; the terminal keeps them all.
     expect((await ui.find({ key: 'fetch' }))?.props.hotkey).toBe(surface === 'desktop' ? undefined : 'f')
@@ -1508,7 +1831,11 @@ test('FR-HOOK-3 FR-HOOK-7 Commit runs pre-commit, then commit-msg on the message
     expect(await ui.find({ text: /^pre-commit failed: commit stopped\.$/ })).toBeDefined()
     await ui.press({ key: 'notice-details' })
     expect(await ui.find({ text: /^Failed / })).toBeDefined()
-    expect((await ui.find({ key: 'hooks-output:hooks-run-0' }))?.props.label).toBe('▾ Output of the last run')
+    expect(faceOf(await ui.drawn(), 'hooks-output:hooks-run-0')).toEqual(
+      surface === 'desktop'
+        ? { label: 'Output of the last run, open', icons: ['chevronDown'] }
+        : { label: '▾ Output of the last run', icons: [] },
+    )
     expect(await ui.find({ text: /Unexpected console statement/ })).toBeDefined()
     expect(await ui.find({ text: /husky - pre-commit script failed/ })).toBeDefined()
     // On the Git hooks tab the failure line has no Details: the output is already there.
@@ -1844,9 +2171,12 @@ test('FR-DIFF-1 FR-DIFF-4 a file opens its diff in place of the lists, steps thr
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.press({ key: 'refresh' })
 
-    // A row's letter, name and folder are one card: pressing it shows the file's staged diff instead of the lists.
+    // A row is one press target, named by the file's path on a desktop, where the row's words lie under it: pressing it
+    // shows the file's staged diff instead of the lists.
     expect((await ui.find({ key: 'diff:staged:src/Button.tsx' }))?.type).toBe('Button')
-    expect((await ui.find({ key: 'diff:changes:notes/new file.md' }))?.text).toMatch(/^U.*new file\.md.*notes/)
+    const pressed = (await ui.find({ key: 'diff:changes:notes/new file.md' }))?.text
+    if (surface === 'desktop') expect(pressed).toBe('notes/new file.md')
+    else expect(pressed).toMatch(/^U.*new file\.md.*notes/)
     await ui.press({ key: 'diff:staged:src/Button.tsx' })
     expect(viewed()).toEqual([...STAGED_DIFF, 'src/Button.tsx'])
     expect(await ui.find({ key: 'commit' })).toBeUndefined()
@@ -1857,8 +2187,10 @@ test('FR-DIFF-1 FR-DIFF-4 a file opens its diff in place of the lists, steps thr
     const code = await ui.find({ type: 'Code' })
     expect(code?.props.format).toBe('diff')
     expect(code?.props.source).toBe('@@ -1,1 +1,1 @@\n-old\n+new')
-    expect((await ui.find({ key: 'diff-unstage' }))?.text).toBe('− Unstage')
-    expect((await ui.find({ key: 'diff-back' }))?.props.plain).toBe(surface === 'desktop' ? undefined : true)
+    expect(faceOf(await ui.drawn(), 'diff-unstage')).toEqual(
+      surface === 'desktop' ? { label: 'Unstage', icons: ['minus'] } : { label: '− Unstage', icons: [] },
+    )
+    expect(chromeOf(await ui.drawn(), 'diff-back')).toBe(surface === 'desktop' ? 'grey' : 'bare')
     // Previous is dimmed at the first file and says why.
     expect((await ui.find({ key: 'diff-prev' }))?.props.dimColor).toBe(true)
     await ui.press({ key: 'diff-prev' })
@@ -1872,7 +2204,9 @@ test('FR-DIFF-1 FR-DIFF-4 a file opens its diff in place of the lists, steps thr
     await ui.press({ key: 'diff-next' })
     expect(viewed()).toEqual(['--no-index', '--no-color', '--no-ext-diff', '--', '/dev/null', 'notes/new file.md'])
     expect((await ui.find({ type: 'Code' }))?.props.source).toBe('@@ -0,0 +1,2 @@\n+# Notes\n+hello')
-    expect((await ui.find({ key: 'diff-discard' }))?.text).toBe('↺ Delete')
+    expect(faceOf(await ui.drawn(), 'diff-discard')).toEqual(
+      surface === 'desktop' ? { label: 'Delete', icons: ['trash2'] } : { label: '↺ Delete', icons: [] },
+    )
     expect((await ui.find({ key: 'diff-next' }))?.props.dimColor).toBe(true)
 
     // Staged from its diff, README.md moves to the staged side, and the view follows it there.
@@ -2104,8 +2438,9 @@ test('FR-HARN-1 FR-HARN-5 FR-HARN-8 FR-HARN-9 outside a git repo the Harness tab
     expect(await ui.find({ text: /^1 skill on disk is not loaded\.$/ })).toBeDefined()
     expect(await ui.find({ text: /^1 MCP server failed\.$/ })).toBeDefined()
     // Every section starts closed.
-    expect((await ui.find({ key: 'toggle:harness-skills' }))?.props.label).toBe('▸ SKILLS')
-    expect((await ui.find({ key: 'toggle:harness-hooks' }))?.props.label).toBe('▸ CLAUDE CODE HOOKS')
+    const closed = (title: string) => (surface === 'desktop' ? `${title}, closed` : `▸ ${title}`)
+    expect((await ui.find({ key: 'toggle:harness-skills' }))?.props.label).toBe(closed('SKILLS'))
+    expect((await ui.find({ key: 'toggle:harness-hooks' }))?.props.label).toBe(closed('CLAUDE CODE HOOKS'))
     expect(await ui.find({ key: 'harness-item:skill:account::grilling' })).toBeUndefined()
 
     await ui.press({ key: 'toggle:harness-skills' })
@@ -2172,7 +2507,15 @@ test('FR-HARN-6 FR-HARN-7 FR-HARN-11 View file draws the file, Copy path copies,
     await ui.press({ key: 'toggle:harness-commands' })
     await ui.press({ key: 'harness-item:command:project::ship' })
     expect(await ui.find({ text: /^Ship the branch$/ })).toBeDefined()
+    // Icons alone on a desktop; no symbol stands for them, so the terminal keeps the words.
+    expect((await ui.find({ key: 'harness-view' }))?.props.label).toBe('View file')
+    expect((await ui.find({ key: 'harness-copy' }))?.props.label).toBe('Copy path')
+    if (surface === 'desktop') {
+      expect(iconsIn(await ui.drawn(), 'harness-view')).toEqual(['fileText'])
+      expect(iconsIn(await ui.drawn(), 'harness-copy')).toEqual(['copy'])
+    }
     await ui.press({ key: 'harness-copy' })
+    if (surface === 'desktop') expect(iconsIn(await ui.drawn(), 'harness-copy')).toEqual(['check'])
     expect(fake.copied.at(-1)).toBe(`${WORK}/.claude/commands/ship.md`)
     expect((await ui.find({ key: 'harness-copy' }))?.props.label).toBe('Copied')
 

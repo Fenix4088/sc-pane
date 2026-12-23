@@ -31,7 +31,7 @@ import {
   setUi,
 } from '../../store'
 import type { ConfigOptions, Kit, OnPress, StashMode } from '../../types'
-import { ConfirmCard, TopBar, Toast, type TabActions } from '../common'
+import { ConfirmCard, IconButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { BranchSection, type BranchActions } from './BranchSection'
 import { Changes, CleanTree, type ChangesActions } from './Changes'
 import { CommitList } from './CommitList'
@@ -126,7 +126,7 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
 }
 
 export async function drawSourceControl($: EngineInterface, kit: Kit, options: ConfigOptions) {
-  const { Box, Text, Button } = kit
+  const { Box, Text } = kit
   const { stored, repo, draft, busy, notice, ui, diff, config, gitHooks } = await readPaneView($)
 
   // Handler factories: each returns a press handler, so nothing runs while drawing.
@@ -169,13 +169,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     <Toast kit={kit} busy={isGenerating ? null : busy} notice={notice} onDismiss={() => void clearNotice($)} onDetails={showHooks} />
   )
   const refreshButton = (
-    <Button
-      key="refresh"
-      label="↻"
-      plain={plainOnTerminal(kit)}
-      hotkey={shortcut(kit, 'r')}
-      onPress={act('Refreshing…', () => refreshWithSettings($, options))}
-    />
+    <RefreshButton kit={kit} id="refresh" onPress={act('Refreshing…', () => refreshWithSettings($, options))} />
   )
 
   if (!repo) {
@@ -416,9 +410,11 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     <Box flexDirection="column" gap="lg">
       <TopBar kit={kit} tab="changes" actions={tabs}>
         {refreshButton}
-        <Button
-          key="more"
-          label="⋯"
+        <IconButton
+          kit={kit}
+          id="more"
+          icon="ellipsis"
+          name="More actions"
           plain={plainOnTerminal(kit)}
           hotkey={shortcut(kit, 'm')}
           onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null })}

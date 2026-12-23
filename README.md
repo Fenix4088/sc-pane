@@ -8,7 +8,7 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 
 - **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first. Press a file to see its diff in the pane and step through the changed files.
 - **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, commit and sync, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
-- **✦ Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
+- **Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
 - **Sync:** fetch, pull, push, publish a new branch, and a one-click sync that pulls before it pushes. Incoming and outgoing commits are listed.
 - **Branches:** switch to local or remote branches (with search when there are more than 64), create, create from a base, rename, delete and merge.
 - **Stash:** stash with or without untracked files or only what is staged, then apply, pop or drop.
@@ -67,7 +67,7 @@ Change these in `/plugin` → **Installed** → **sc-pane** → **Configure opti
 
 ### Configuration file
 
-A `sc-pane.json` file sets how ✦ Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. Its `hooks` section turns the repository's git hooks off, skips one, or names the folders to take them from. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
+A `sc-pane.json` file sets how Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. Its `hooks` section turns the repository's git hooks off, skips one, or names the folders to take them from. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
 
 [docs/configuration.md](docs/configuration.md) lists every setting. Protected branches, branch prefixes and pane preferences are planned.
 
@@ -84,7 +84,7 @@ This plugin runs code on your machine with your permissions. Everything it does 
 
 **Files it reads**
 
-- Untracked files in your repository, when you press **✦ Generate** with nothing staged, so their content can be described.
+- Untracked files in your repository, when you press **Generate** with nothing staged, so their content can be described.
 - `commitlint.config.*` or `.commitlintrc*` in the repository root, when generating a message.
 - The repository's hook files, `package.json` and lint-staged's config, to show on the **Git hooks** tab what each hook runs, and whether `lefthook.yml` or `.pre-commit-config.yaml` exist. It reads them at session start, after each Claude turn, while the Git hooks tab is shown, and before each commit or push.
 - For the **Harness** tab, while it is shown: what Claude Code reports it loaded (its `/context` breakdown, estimated locally, the command list, each settings file's hooks, and the plugins' and MCP servers' state), and the files behind it: `SKILL.md` files under `.claude/skills` and `.agents/skills`, `.claude/commands`, `.claude/agents` and `AGENTS.md` in the project, and `skills`, `commands` and `agents` in your Claude Code configuration folder. It reads them when you open the tab, after each Claude turn, and every 5 seconds only when one of those folders changed. Listing hooks runs none of them. **View file** reads the file you pressed.
@@ -94,7 +94,7 @@ It writes two files. `.claude/sc-pane.json` in the repository, when you press **
 
 **Data sent to the model**
 
-Only when you press **✦ Generate**, the plugin sends a request to the Claude model you chose, through your existing Claude Code connection. The request contains:
+Only when you press **Generate**, the plugin sends a request to the Claude model you chose, through your existing Claude Code connection. The request contains:
 
 - the staged diff, or the working-tree diff when nothing is staged, with its file summary;
 - the content of untracked files (up to 4,000 characters each), when nothing is staged;
@@ -102,7 +102,7 @@ Only when you press **✦ Generate**, the plugin sends a request to the Claude m
 - your commitlint config, if the repository has one;
 - the `instructions` and the message template settings from your sc-pane.json files, if you have them.
 
-Diff and untracked content together are capped at 40,000 characters. Files that match `generate.exclude` in sc-pane.json are named but their content is not sent. Do not press **✦ Generate** on changes that hold secrets you would not paste into a Claude conversation.
+Diff and untracked content together are capped at 40,000 characters. Files that match `generate.exclude` in sc-pane.json are named but their content is not sent. Do not press **Generate** on changes that hold secrets you would not paste into a Claude conversation.
 
 Nothing else is sent anywhere. The plugin makes no other network requests and collects no telemetry.
 
@@ -124,3 +124,5 @@ npm run check
 ## Licence
 
 [MIT](LICENSE)
+
+The icons are from [Lucide](https://lucide.dev), under the licence in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

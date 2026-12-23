@@ -44,22 +44,117 @@ export const COMMITLINT_CONFIGS = [
 ]
 
 // Fixed tones for the SVG icons (an image cannot follow the theme); each reads on light and dark grounds.
-export const TONE = { muted: '#8A8A8A', green: '#3FA866' }
+export const TONE = { muted: '#8A8A8A', green: '#3FA866', blue: '#5AA2FF' }
+// A dimmed Button's icon, faded as the design draws a dimmed button: `dimColor` does not reach an image.
+export const DIM_OPACITY = 0.45
 
-// The design's icons on a 24-unit grid, drawn by `svg()` where the surface has Svg.
+// Lucide 1.96.0's icons (https://lucide.dev/icons/), the shapes inside each `<svg>` as published, drawn by `svg()`
+// where the surface has Svg. A key is Lucide's name in camelCase. The rules and what each icon is for are in
+// .claude/ICONS.md, the licence in THIRD_PARTY_NOTICES.md.
 export const ICON = {
-  branch:
-    '<circle cx="6.75" cy="5.25" r="2.25"/><circle cx="6.75" cy="18.75" r="2.25"/><circle cx="17.25" cy="7.5" r="2.25"/><path d="M6.75 7.5v9M17.25 9.75c0 4.5-10.5 3.75-10.5 6.75"/>',
-  check: '<path d="M4.5 12.75l4.5 4.5 10.5-10.5"/>',
-  file: '<path d="M6 2.25h7.5l4.5 4.5v15H6z"/><path d="M13.5 2.25v4.5H18"/>',
+  gitBranch: '<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  fileText: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   folder:
-    '<path d="M2.25 6.75a1.5 1.5 0 0 1 1.5-1.5H9l2.25 2.25h9a1.5 1.5 0 0 1 1.5 1.5v9.75a1.5 1.5 0 0 1-1.5 1.5H3.75a1.5 1.5 0 0 1-1.5-1.5z"/>',
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  rotateCw: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  refreshCw:
+    '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  cloudUpload: '<path d="M12 13v8"/><path d="M5 16.75A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742"/><path d="m9 16 3-3 3 3"/>',
+  arrowDownToLine: '<path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  ellipsis: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  sparkles:
+    '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  undo2: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  trash2:
+    '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 }
 
-// Grounds for the current tab, count pills, hash chips and the open commit, desktop only: translucent, so they
+// An icon-only button's icon (`IconButton`): the app's own text colours. An SVG drawn as an image follows the app's
+// theme through a media query, which nothing else in a mod can (NFR-15).
+export type Ink = { onDark: string; onLight: string }
+export const INK: Ink = { onDark: '#F0F0F0', onLight: '#191919' }
+// Its icon in pixels and its area in lines and digit widths, on a desktop: 28 px high like the native buttons, or one
+// line in a file's or folder's row.
+export const ICON_BUTTON = { alone: { size: 16, width: 3.4, height: 1.4 }, inRow: { size: 14, width: 3, height: 1 } }
+// What an icon does under the pointer. The app shows one SVG image wherever its source is the same and never plays it
+// again from the start, so a motion that ran once would show on the first hover alone: each repeats while the pointer
+// stays, starts and ends at rest, and moves little.
+function move(frames: string, seconds: number, shape = 'g'): string {
+  return `@keyframes m{${frames}}${shape}{animation:m ${seconds}s ease-in-out infinite}`
+}
+
+function nudge(axis: 'X' | 'Y', by: number): string {
+  return move(`0%,70%,100%{transform:translate${axis}(0)}35%{transform:translate${axis}(${by}px)}`, 1.1)
+}
+
+const SPIN = move('0%{transform:rotate(0deg)}80%,100%{transform:rotate(360deg)}', 1.4)
+// Not a turn for + and ✕: halfway round, each reads as the other.
+const POP = move('0%,70%,100%{transform:scale(1)}35%{transform:scale(1.25)}', 1.2)
+const ROCK = move('0%,80%,100%{transform:rotate(0deg)}20%{transform:rotate(-14deg)}55%{transform:rotate(10deg)}', 1.2)
+// The three dots hop left to right; Lucide draws the middle one first and the left one last.
+const WAVE = `${move('0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-4px)}', 1.2, 'circle')}circle:nth-of-type(1){animation-delay:.12s}circle:nth-of-type(2){animation-delay:.24s}`
+
+// The icons a Button can hold: `glyph` is what the terminal and VS Code draw in its place, `move` what it does under
+// the pointer on a desktop when it stands alone. The one place either is written: a call names its icon (NFR-15).
+export const BUTTON_ICON = {
+  rotateCw: { glyph: '↻', move: SPIN },
+  refreshCw: { glyph: '↻', move: SPIN },
+  cloudUpload: { glyph: '↑', move: nudge('Y', -3) },
+  arrowDownToLine: { glyph: '⤓', move: nudge('Y', 3) },
+  arrowDown: { glyph: '↓', move: nudge('Y', 3) },
+  arrowUp: { glyph: '↑', move: nudge('Y', -3) },
+  arrowLeft: { glyph: '‹', move: nudge('X', -3) },
+  ellipsis: { glyph: '⋯', move: WAVE },
+  sparkles: { glyph: '✦', move: POP },
+  plus: { glyph: '+', move: POP },
+  minus: { glyph: '−', move: POP },
+  undo2: { glyph: '↺', move: ROCK },
+  trash2: { glyph: '↺', move: ROCK },
+  chevronDown: { glyph: '▾', move: nudge('Y', 3) },
+  chevronRight: { glyph: '▸', move: nudge('X', 3) },
+  chevronLeft: { glyph: '‹', move: nudge('X', -3) },
+  x: { glyph: '✕', move: POP },
+  // No symbol stands for these on its own, so the button's name is drawn in its place.
+  fileText: { glyph: null, move: POP },
+  copy: { glyph: null, move: POP },
+  check: { glyph: null, move: POP },
+} satisfies { [Name in keyof typeof ICON]?: { glyph: string | null; move: string } }
+
+export type ButtonIcon = keyof typeof BUTTON_ICON
+
+// Grounds for count pills, hash chips, the open commit and the current tab, desktop only: translucent, so they
 // sit on light and dark themes alike. The terminal draws those parts without a ground.
-// `hover` lights a file row under the pointer.
-export const TINT = { neutral: '#8A8A8A33', selected: '#5AA2FF1F', hover: '#8A8A8A1F' }
+// `hover` is the app's own highlight under the pointer, #FFFFFF13 on the dark theme and #0000000D on the light one, as
+// one grey that comes out the same on both: the current tab's ground, and a row's while the pointer is on its actions.
+export const TINT = { neutral: '#8A8A8A33', selected: '#5AA2FF1F', hover: '#9C9C9C21' }
+
+// A ground with the corners the desktop gives a Button that holds a card, so that the ground and the app's own
+// highlight on such a Button have one shape. The border is there for its corners alone.
+export const ROUNDED = { borderStyle: 'round', borderColor: '#00000000' } as const
+// The ground of a grey button that holds an icon (`IconButton`), which draws its own (NFR-15): the one grey that comes
+// out as the desktop's native button does on the dark pane (#3A3A3A on #181818) and on a white one (#F2F2F2). Its
+// height is the native button's 28 px in lines of 20, and its border is there for the native corners alone.
+export const BUTTON = { ground: '#BFBFBF34', border: '#00000000', height: 1.4 }
+// The same for the main button (`isPrimary`), whose fill turns with the theme: `text` and `inverseText` come out as the
+// desktop's own primary fill and its text, and `ink` is that text for an icon. `shade`, laid over the fill, makes the
+// native button's hover on either theme: #D7D7D7 on the light fill, #3C3C3C on the dark one.
+export const PRIMARY: { ground: string; text: string; shade: string; ink: Ink } = {
+  ground: 'text',
+  text: 'inverseText',
+  shade: '#98989846',
+  ink: { onDark: '#191919', onLight: '#FFFFFF' },
+}
 // The solid ground of a dropdown that floats over the content (the ⋯ menu on desktop, OPEN-9): no theme key names
 // the pane's background, so this is the design's dark dropdown fill and reads in the dark theme only.
 export const MENU_GROUND = '#1E1F23'

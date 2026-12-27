@@ -4,6 +4,7 @@ Every button and menu in the pane, tab by tab, and what each one does to your re
 
 - [Opening the pane](#opening-the-pane)
 - [Source Control](#source-control): [branch and remote](#branch-and-remote), [stopped merges and rebases](#a-merge-cherry-pick-revert-or-rebase-that-stopped), [committing](#committing), [changed files](#changed-files), [a file's diff](#a-files-diff), [stashes](#stashes), [the ⋯ menu](#the--menu)
+- [Checkpoints](#checkpoints)
 - [Graph](#graph)
 - [Git hooks](#git-hooks)
 - [Harness](#harness)
@@ -25,7 +26,9 @@ The pane opens by itself when a session starts in a git repository.
 | `/sc-pane-hooks` | Git hooks |
 | `/sc-pane-prs` | Pull requests |
 
-Harness has no command: open the pane and press its tab. It is the one tab that also works outside a git repository.
+Checkpoints and Harness have no command of their own: open the pane and press the tab. Harness is the one tab that also works outside a git repository.
+
+`/sc-pane-checkpoint` followed by a name saves a [checkpoint](#checkpoints) without opening the pane.
 
 While the pane is open it reads the repository again every 5 seconds, after each Claude turn and after everything you press, so changes made in a terminal or by Claude show up without a refresh. Pull requests are the exception: they come from your host, so they are [read less often](#pull-requests).
 
@@ -156,7 +159,7 @@ The three that stash ask for an optional message.
 | Group | Commands |
 |---|---|
 | Remote | **Pull**, **Push**, **Push without hooks** (when a pre-push hook would run), **Fetch**, **Pull (rebase)**, **Fetch (prune)** |
-| Stash | The five commands above |
+| Stash | The five commands above, and **Save checkpoint** (see [Checkpoints](#checkpoints)) |
 | **Branches…** | **New branch…**, **New branch from…**, **Rename branch…**, **Delete branch…**, **Merge into this branch…** |
 | Pane | **View as tree** or **View as list**, **Create config file** |
 
@@ -166,6 +169,43 @@ The three that stash ask for an optional message.
 - **Create config file** writes a starter `.claude/sc-pane.json`, unless the repository has one.
 
 A command that can't run is dimmed; press it to see why.
+
+## Checkpoints
+
+A checkpoint remembers your files as they are now, so you can go back if Claude breaks something. Saving one changes nothing: your files, what is staged and your branch stay as they were.
+
+The pane saves one before each prompt you send, named after the prompt's first line. A prompt you type while Claude is working saves one only when it starts a turn of its own. Save your own when the code is in a state worth keeping:
+
+| Button | Where | What it does |
+|---|---|---|
+| **Checkpoint** | Top of the tab | Saves one. Type a name first if you want one; without it, the branch and time are the name |
+| **Save checkpoint** | Source Control's ⋯ menu | Saves one named by branch and time |
+| `/sc-pane-checkpoint Login works` | The prompt box | Saves one called "Login works" |
+
+The ones you save stay until you delete them. Of the automatic ones, the last 20 stay. If nothing changed since the last one, a prompt saves no new one.
+
+Press a checkpoint to see which files changed since, and a file for its diff. Then:
+
+| Button | What it does |
+|---|---|
+| **Restore** | Puts every file back to how it was. Files added since are deleted |
+| **Restore this file** | In a file's diff: the same for that file alone |
+| **Switch to…** | Switches to the branch the checkpoint was made on |
+| **Delete** | Deletes the checkpoint; your files stay as they are |
+
+Before it changes anything, Restore saves your files under "Before restoring: …", one of the automatic checkpoints. Restore that one to undo it.
+
+- **Commits stay.** If Claude committed since, those commits remain on the branch, and going back shows as changes you can commit or discard.
+- **Nothing is staged afterwards.** **Restore this file** leaves the staging of your other files alone.
+- **Its own branch only.** On another branch, switch first. If the branch is gone, you can still read the checkpoint but not restore it.
+- **Not while Claude is working**, or while a merge, cherry-pick, revert or rebase is open.
+- **Claude is told.** Your next prompt carries a short note with the files that changed back, so Claude reads them again.
+
+Files git ignores, such as `.env`, are neither saved nor restored. New files over 50 MB and git repositories inside this one aren't saved either, and the checkpoint names them. A submodule's files are left alone.
+
+Checkpoints live in the repository's `.git` folder on your machine. A normal push doesn't send them; `git push --mirror` does. Automatic names contain the start of your prompt, and `git log --all` shows them. A linked worktree has its own checkpoints, which go when the worktree is removed.
+
+To save fewer, more or none automatically, set `checkpoints` in [`sc-pane.json`](configuration.md).
 
 ## Graph
 
@@ -243,7 +283,7 @@ Shortcuts work while the pane has the focus: click it, or press Ctrl+X then Tab 
 | `l` | Source Control when up to date, and its ⋯ menu | Pull |
 | `p` | The same, and beside a branch with no remote branch | Push, or Publish |
 | `m` | Source Control | The ⋯ menu |
-| `b` | A diff, a Harness file, a pull request | Back |
+| `b` | A diff, a checkpoint, a Harness file, a pull request | Back |
 | `[` and `]` | A diff | Previous and next file |
 
 Enter in the message box commits on every one of them.
@@ -252,6 +292,7 @@ Enter in the message box commits on every one of them.
 
 - Discarding or deleting files
 - Dropping a stash
+- Restoring or deleting a checkpoint
 - Undoing the last commit
 - Deleting a branch that holds commits no other branch has
 - Aborting a merge, cherry-pick, revert or rebase
@@ -264,5 +305,6 @@ Enter in the message box commits on every one of them.
 - **Conflicts:** there is no merge editor, and no button to continue a rebase or a series of picks. Resolve the files in your editor or with Claude, and continue in a terminal.
 - **Staging:** whole files only, not lines.
 - **Diffs:** one column and read-only.
+- **Checkpoints:** files git ignores aren't saved, and there is no checkpoint of the conversation. Claude Code's `/rewind` can take that back.
 - **Repository management:** no blame, worktrees, clone, tags or adding and removing remotes.
 - **Pull requests:** they can be read, but not created, reviewed, commented on or merged. Bitbucket Data Center and Azure DevOps Server are not supported.

@@ -4,6 +4,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { FileChange, PullRemote, PullRequest, PullSetup, PullSignal, PullsState, PullView } from '../../../types'
+import { showCheckpointsTab } from '../../actions/checkpoints'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
@@ -20,13 +21,12 @@ import {
 import { GAP, LIST_LIMIT, PULL_LIMIT, SELECT_LIMIT } from '../../constants'
 import { PULL_HOSTS, setupWords } from '../../helpers/pullHosts'
 import { bodyStart, branchNames, groupPulls, pullAge, pullNumber, sourceLabel, type PullSection } from '../../helpers/pullRequests'
-import { errorText, printable, shortDir, splitPath } from '../../helpers/text'
-import { codeColor, listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
+import { errorText, printable } from '../../helpers/text'
+import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
 import { clearNotice, readPullsView, run, setNotice, setUi } from '../../store'
 import type { ConfigOptions, Kit, OnPress } from '../../types'
-import { BackButton, Caption, CountPill, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
-import { DiffBody, DiffFileLine, DiffSteps } from '../diffParts'
-import { LineCounts } from '../sourceControl/Changes'
+import { AgeColumn, BackButton, Caption, Centred, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
+import { ChangedFiles, DiffBody, DiffFileLine, DiffSteps } from '../diffParts'
 import { SectionHeader } from '../sourceControl/SectionHeader'
 
 export async function drawPullRequests($: EngineInterface, kit: Kit, options: ConfigOptions) {
@@ -49,6 +49,7 @@ export async function drawPullRequests($: EngineInterface, kit: Kit, options: Co
   })
   const tabs: TabActions = {
     showChanges: () => void setUi($, { tab: 'changes' }),
+    showCheckpoints: quietly(() => showCheckpointsTab($)),
     showGraph: () => {
       void (async () => {
         await setUi($, { tab: 'graph' })
@@ -273,18 +274,10 @@ function Section(props: {
   )
 }
 
-// The width of the age column on a desktop, in digit widths: room for "12mo" in small mono.
-const AGE_WIDTH = 3.5
-
 // One pull request in the list: its title, whether it is a draft and its age; then its number, author and branches.
 function PullRow(props: { kit: Kit; pull: PullRequest; remote: PullRemote | undefined; now: number; onOpen: OnPress }) {
   const { Box, Text } = props.kit
   const { kit, pull, now } = props
-  const age = (
-    <Text size="caption" mono dimColor tabular>
-      {pullAge(pull.createdAt, now) || ' '}
-    </Text>
-  )
 
   return (
     <PressRow
@@ -301,13 +294,7 @@ function PullRow(props: { kit: Kit; pull: PullRequest; remote: PullRemote | unde
             </Text>
           </Box>
         ),
-        kit.isDesktop ? (
-          <Box width={AGE_WIDTH} flexShrink={0} justifyContent="flex-end">
-            {age}
-          </Box>
-        ) : (
-          age
-        ),
+        <AgeColumn kit={kit} age={pullAge(pull.createdAt, now)} />,
       ]}
       below={
         <Text size="footnote" dimColor wrap="truncate-end">
@@ -380,7 +367,15 @@ function OpenPull(props: {
       </Box>
       {props.toast}
       <Description kit={kit} view={view} onToggle={props.onToggleBody} />
-      <Files kit={kit} view={view} onOpen={props.onOpenFile} />
+      <ChangedFiles
+        kit={kit}
+        id="pull-file"
+        title="CHANGED FILES"
+        files={view.files}
+        note={view.filesNote}
+        none="No changed files."
+        onOpen={props.onOpenFile}
+      />
     </Box>
   )
 }
@@ -412,96 +407,6 @@ function Description(props: { kit: Kit; view: PullView; onToggle: OnPress }) {
           <Button key="pull-whole" label={view.isWhole ? 'Show less' : 'Show all'} plain={plainOnTerminal(kit)} onPress={props.onToggle} />
         </Box>
       )}
-    </Box>
-  )
-}
-
-function Files(props: { kit: Kit; view: PullView; onOpen: (file: FileChange) => OnPress }) {
-  const { Box, Text } = props.kit
-  const { kit, view } = props
-  const { files, filesNote } = view
-  const sum = (key: 'added' | 'removed') => (files ?? []).reduce((total, file) => total + (file[key] ?? 0), 0)
-  const hidden = (files?.length ?? 0) - LIST_LIMIT
-
-  return (
-    <Box flexDirection="column" gap={listGap(kit)}>
-      <Box flexDirection="row" justifyContent="space-between" alignItems="center" paddingRight={kit.isDesktop ? 1 : undefined}>
-        <Box flexDirection="row" gap={kit.isDesktop ? 'xs' : 'sm'} alignItems="center" height={kit.isDesktop ? 1 : undefined}>
-          <Caption kit={kit}>CHANGED FILES</Caption>
-          {files && <CountPill kit={kit} count={files.length} />}
-        </Box>
-        <LineCounts kit={kit} file={{ path: '', code: '', added: sum('added'), removed: sum('removed') }} />
-      </Box>
-      {filesNote && (
-        <Text size="footnote" dimColor>
-          {filesNote}
-        </Text>
-      )}
-      {files === null && !filesNote && (
-        <Text size="footnote" dimColor>
-          Reading the files…
-        </Text>
-      )}
-      {files?.length === 0 && (
-        <Text size="footnote" dimColor>
-          No changed files.
-        </Text>
-      )}
-      {files && files.length > 0 && (
-        <Box flexDirection="column">
-          {files.slice(0, LIST_LIMIT).map(file => (
-            <PullFileRow kit={kit} file={file} onOpen={props.onOpen(file)} />
-          ))}
-          {hidden > 0 && (
-            <Text size="footnote" dimColor>
-              {`…and ${hidden} more: step through them with › in a file's diff.`}
-            </Text>
-          )}
-        </Box>
-      )}
-    </Box>
-  )
-}
-
-function PullFileRow(props: { kit: Kit; file: FileChange; onOpen: OnPress }) {
-  const { Box, Text } = props.kit
-  const { kit, file } = props
-  const { name, dir } = splitPath(file.path)
-
-  return (
-    <PressRow
-      kit={kit}
-      id={`pull-file:${file.path}`}
-      row={`pull-file-row:${file.path}`}
-      name={printable(file.path)}
-      onPress={props.onOpen}
-      aside={<LineCounts kit={kit} file={file} />}
-    >
-      <Text size="caption" color={codeColor(file.code)} weight="bold" mono>
-        {file.code}
-      </Text>
-      <Box flexShrink={1}>
-        <Text wrap="truncate-end">{printable(name)}</Text>
-      </Box>
-      {dir ? (
-        <Box flexShrink={1}>
-          <Text size="footnote" dimColor wrap="truncate-end">
-            {printable(shortDir(dir))}
-          </Text>
-        </Box>
-      ) : null}
-    </PressRow>
-  )
-}
-
-// A message in place of a list: its title, then what the caller has to say about it.
-function Centred(props: { kit: Kit; title: string; children?: JSX.Children }) {
-  const { Box, Text } = props.kit
-
-  return (
-    <Box flexDirection="column" alignItems="center" gap="xs" paddingY={1}>
-      <Text weight="semibold">{props.title}</Text>
-      {props.children}
     </Box>
   )
 }

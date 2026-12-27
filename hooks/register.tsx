@@ -1,7 +1,17 @@
 // Entry point: reads the options and wires every hook. The work lives in the modules it imports:
-// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its five tabs).
+// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its six tabs).
 import type { Register } from 'claude-code'
 
+import {
+  forgetTurns,
+  recordTurnEnd,
+  recordTurnStart,
+  restoresTold,
+  runCheckpointCommand,
+  saveAtTurnStart,
+  saveBeforePrompt,
+  untoldRestores,
+} from './actions/checkpoints'
 import { refreshGitHooks } from './actions/gitHooks'
 import { recordSkillPath } from './actions/harness'
 import {
@@ -46,6 +56,15 @@ export const register: Register = (on, options) => {
       description: "Open the Source Control pane on its Pull requests tab: the repository's open pull requests and their diffs",
     })
 
+    await $.command.register({
+      name: 'sc-pane-checkpoint',
+      description: 'Save a checkpoint of your files, to go back to from the Checkpoints tab',
+      argumentHint: '[name]',
+      immediate: true,
+    })
+
+    // No turn runs yet, whatever an earlier session left behind.
+    await forgetTurns($).catch(() => undefined)
     const repo = await refresh($).catch(() => null)
     if (repo) {
       await loadSettingsAndReport($, repo.root, configOptions).catch(() => undefined)
@@ -64,6 +83,30 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'sc-pane-graph' }, async $ => runGraphCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-hooks' }, async $ => runHooksCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-prs' }, async $ => runPullsCommand($)).catch(commandFailed)
+  on('command.run', { command: 'sc-pane-checkpoint' }, async ($, e) => runCheckpointCommand($, e.args)).catch(() => ({
+    text: 'Could not save a checkpoint. Run the command again.',
+  }))
+
+  // A checkpoint is saved before the prompt goes on, so Claude can't change a file first, and Claude is told what a restore
+  // changed since its last turn. Nothing here stops a prompt (FR-CKP-4, FR-CKP-15, FR-CKP-18).
+  on('prompt.submit', async ($, e, next) => {
+    // `turnId` is set on one typed while Claude works: the files are half changed then.
+    if (e.turnId === undefined) await saveBeforePrompt($, configOptions, e.text, e.origin.kind).catch(() => undefined)
+    const untold = await untoldRestores($).catch(() => null)
+    if (!untold) return next(e)
+    const result = await next({ ...e, context: [...(e.context ?? []), untold.text] })
+    // A prompt that was refused told Claude nothing.
+    if (result.drop === undefined) await restoresTold($, untold.count).catch(() => undefined)
+
+    return result
+  })
+
+  on('turn.start', async ($, e, next) => {
+    await recordTurnStart($, e.agentId).catch(() => undefined)
+    if (e.agentId === undefined) await saveAtTurnStart($, configOptions, e.text).catch(() => undefined)
+
+    return next(e)
+  })
 
   // A skill's path arrives only when it runs; the Harness tab keeps it to show a plugin's skill file (FR-HARN-7).
   on('skill.prompt', async ($, e, next) => {
@@ -75,6 +118,7 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
+    await recordTurnEnd($, e.agentId).catch(() => undefined)
     await refreshAfterTurn($, configOptions, e.agentId === undefined)
 
     return result

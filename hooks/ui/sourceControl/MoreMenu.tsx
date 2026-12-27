@@ -1,5 +1,5 @@
-// The ⋯ menu: remote and stash commands, Branches…, the list or tree view and Create config file; the branch commands under
-// Branches…; and the inline form a command opens (FR-MENU-*).
+// The ⋯ menu: remote and stash commands, Save checkpoint among them, Branches…, the list or tree view and Create config
+// file; the branch commands under Branches…; and the inline form a command opens (FR-MENU-*).
 import type { MoreMenu as MoreGroup, PaneUi, Prompt, Repo } from '../../../types'
 import { PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
 import { branchOptions, defaultBase, pickerOptions } from '../../helpers/branches'
@@ -19,6 +19,8 @@ export type MoreActions = {
   pullRebase: OnPress
   fetchPrune: OnPress
   restoreLatest: (ref: string, pop: boolean) => OnPress
+  // Saves a checkpoint named by branch and time (FR-CKP-5).
+  saveCheckpoint: OnPress
   pickChoice: (value: string) => void
   editText: (value: string) => void
   submit: (prompt: Prompt) => void
@@ -102,6 +104,7 @@ function MainCommands(props: Props) {
       isBlocked: !latest,
       onPress: latest ? actions.restoreLatest(latest, true) : noStash,
     },
+    { id: 'more-checkpoint', label: 'Save checkpoint', onPress: actions.saveCheckpoint },
   ]
   const branches: MenuEntry[] = [{ id: 'more-branch', label: 'Branches…', onPress: actions.open('branch') }]
   const view: MenuEntry[] = [

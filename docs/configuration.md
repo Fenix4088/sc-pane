@@ -1,8 +1,8 @@
 # Configuring sc-pane with `sc-pane.json`
 
-> **Status.** The `generate`, `message`, `hooks` and `pullRequests` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
+> **Status.** The `generate`, `message`, `hooks`, `checkpoints` and `pullRequests` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
 
-`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, which of your own servers the Pull requests tab can read, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
+`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, whether it saves a checkpoint before each prompt, which of your own servers the Pull requests tab can read, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
 
 ## Where the files go
 
@@ -28,7 +28,7 @@ Leave `generate.model` out of a repository file unless the whole team should use
 
 ### When changes apply
 
-The plugin checks the files when a session starts, every 5 seconds while the pane is open, after each Claude turn, when you press Refresh and when you press Generate. It reads a file again only when it has changed, so an edit applies within seconds and needs no reload. Once built, `pane.openOnStart`, `pane.refreshSeconds` and `pane.autoFetchMinutes` will apply from the next session.
+The plugin checks the files when a session starts, every 5 seconds while the pane is open, before it saves a checkpoint for a prompt, after each Claude turn, when you press Refresh and when you press Generate. It reads a file again only when it has changed, so an edit applies within seconds and needs no reload. Once built, `pane.openOnStart`, `pane.refreshSeconds` and `pane.autoFetchMinutes` will apply from the next session.
 
 ### Mistakes in the file
 
@@ -180,6 +180,25 @@ The pane runs the hooks git itself would run: those in the folder `core.hooksPat
 For one commit or push, **Commit without hooks** in the commit ▾ menu and **Push without hooks** beside Sync or in the `⋯` menu skip the hooks and the built-in commitlint check, as `git commit --no-verify` does. They show only while a hook would run.
 
 A repository's own file can name hook folders with `paths`. Those are scripts someone else chose, so the pane asks once per repository, at the first commit or push that would run them, and remembers your answer for that list of folders. If the list changes, it asks again. **Ask again** on the Git hooks tab clears the answer. Folders named in your own file run without asking.
+
+### `checkpoints`: snapshots of your files
+
+The pane saves your files before each prompt, so you can go back when Claude breaks something. [Checkpoints](features.md#checkpoints) says what is saved and what Restore does.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `auto` | true or false | `true` | With `false`, prompts save no checkpoint. The ones you save yourself still work. |
+| `keep` | whole number, 1 to 200 | `20` | How many of the automatic checkpoints stay; older ones go after each save. The ones you save yourself stay until you delete them. |
+
+```json
+{
+  "checkpoints": {
+    "auto": false
+  }
+}
+```
+
+A repository's file wins over yours here too. In a very large repository a save can take a few seconds; if it takes more than 10, the prompt goes on without one and the tab says so.
 
 ### `pullRequests`: servers of your own
 

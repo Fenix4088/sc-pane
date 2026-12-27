@@ -4,6 +4,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { HarnessFile, HarnessHook, HarnessItem, HarnessKind, HarnessPlugin, HarnessServer } from '../../../types'
+import { showCheckpointsTab } from '../../actions/checkpoints'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import {
@@ -81,6 +82,7 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
   })
   const tabs: TabActions = {
     showChanges: () => void setUi($, { tab: 'changes' }),
+    showCheckpoints: quietly(() => showCheckpointsTab($)),
     showGraph: () => {
       void (async () => {
         await setUi($, { tab: 'graph' })

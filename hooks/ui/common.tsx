@@ -22,9 +22,16 @@ import {
 import { liveSize, liveSvg, menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
-export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress; showHarness: OnPress; showPulls: OnPress }
+export type TabActions = {
+  showChanges: OnPress
+  showCheckpoints: OnPress
+  showGraph: OnPress
+  showHooks: OnPress
+  showHarness: OnPress
+  showPulls: OnPress
+}
 
-// The top bar: the five tabs on the left, wrapping onto a second line when they don't fit, and the tab's own
+// The top bar: the six tabs on the left, wrapping onto more lines when they don't fit, and the tab's own
 // buttons on the right, on the first line (FR-PANE-2, FR-PANE-4).
 export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabActions; children?: JSX.Children }) {
   const { Box } = props.kit
@@ -34,6 +41,13 @@ export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabAction
     <Box flexDirection="row" justifyContent="space-between" alignItems="flex-start" gap="sm">
       <Box flexDirection="row" flexWrap="wrap" flexShrink={1} gap="xs" alignItems="center">
         <Tab kit={props.kit} id="changes" label="Source Control" isCurrent={tab === 'changes'} onPress={actions.showChanges} />
+        <Tab
+          kit={props.kit}
+          id="checkpoints"
+          label="Checkpoints"
+          isCurrent={tab === 'checkpoints'}
+          onPress={actions.showCheckpoints}
+        />
         <Tab kit={props.kit} id="graph" label="Graph" isCurrent={tab === 'graph'} onPress={actions.showGraph} />
         <Tab kit={props.kit} id="hooks" label="Git hooks" isCurrent={tab === 'hooks'} onPress={actions.showHooks} />
         <Tab kit={props.kit} id="harness" label="Harness" isCurrent={tab === 'harness'} onPress={actions.showHarness} />
@@ -618,6 +632,38 @@ export function CountPill(props: { kit: Kit; count: number }) {
       <Text size="caption" weight="semibold" dimColor tabular>
         {String(props.count)}
       </Text>
+    </Box>
+  )
+}
+
+// The width of a list's age column on a desktop, in digit widths: room for "12mo" in small mono.
+const AGE_WIDTH = 3.5
+
+// A row's age (`2h`, `3w`), in a column of its own on a desktop, so the ages of a list end in one line.
+export function AgeColumn(props: { kit: Kit; age: string }) {
+  const { Box, Text } = props.kit
+  const age = (
+    <Text size="caption" mono dimColor tabular>
+      {props.age || ' '}
+    </Text>
+  )
+  if (!props.kit.isDesktop) return age
+
+  return (
+    <Box width={AGE_WIDTH} flexShrink={0} justifyContent="flex-end">
+      {age}
+    </Box>
+  )
+}
+
+// A message in place of a list: its title, then what the caller has to say about it.
+export function Centred(props: { kit: Kit; title: string; children?: JSX.Children }) {
+  const { Box, Text } = props.kit
+
+  return (
+    <Box flexDirection="column" alignItems="center" gap="xs" paddingY={1}>
+      <Text weight="semibold">{props.title}</Text>
+      {props.children}
     </Box>
   )
 }

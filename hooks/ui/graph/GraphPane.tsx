@@ -3,6 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { GraphCommit, GraphState } from '../../../types'
+import { showCheckpointsTab } from '../../actions/checkpoints'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { showHarnessTab } from '../../actions/harness'
 import { showPullsTab } from '../../actions/pullRequests'
@@ -48,6 +49,7 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   })
   const tabs: TabActions = {
     showChanges: () => void setUi($, { tab: 'changes' }),
+    showCheckpoints: quietly(() => showCheckpointsTab($)),
     showGraph: reread,
     showHooks,
     showHarness: quietly(() => showHarnessTab($)),

@@ -4,6 +4,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { GitHook, GitHooksState, HookRun, HookSettings } from '../../../types'
+import { showCheckpointsTab } from '../../actions/checkpoints'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
@@ -107,6 +108,7 @@ export async function drawGitHooks($: EngineInterface, kit: Kit, options: Config
   }
   const tabs: TabActions = {
     showChanges: () => void setUi($, { tab: 'changes' }),
+    showCheckpoints: quietly(() => showCheckpointsTab($)),
     showGraph: () => {
       void (async () => {
         await setUi($, { tab: 'graph' })

@@ -3,6 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { FileChange, MoreMenu as MoreGroup, Operation, PaneUi, Prompt, Repo, Stash } from '../../../types'
+import { saveNamed, showCheckpointsTab } from '../../actions/checkpoints'
 import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
@@ -17,7 +18,7 @@ import { generate } from '../../actions/message'
 import { abortOperation } from '../../actions/operation'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
-import { GAP, GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
+import { GAP, GENERATING, REPO_CONFIG, SAVING_CHECKPOINT, SUBJECT_LIMIT } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { diffOrder, type DiffSide } from '../../helpers/diff'
 import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
@@ -167,6 +168,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   }
   const tabs: TabActions = {
     showChanges: show({ tab: 'changes' }),
+    showCheckpoints: () => void showCheckpointsTab($).catch(error => setNotice($, 'error', errorText(error))),
     // The tab moves at once; the history is read behind it.
     showGraph: () => {
       void (async () => {
@@ -330,6 +332,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     fetch: act('Fetching…', () => fetchAll($)),
     pullRebase: act('Pulling with rebase…', () => pullRebase($)),
     fetchPrune: act('Fetching…', () => fetchPrune($)),
+    saveCheckpoint: act(SAVING_CHECKPOINT, () => saveNamed($)),
     restoreLatest: (ref, pop) => act(pop ? 'Restoring the stash…' : 'Applying the stash…', () => restoreStash($, ref, pop)),
     pickChoice: value => {
       if (value === 'more') {

@@ -5,6 +5,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type {
+  Checkpoint,
+  CheckpointsState,
+  CheckpointView,
   ConfigState,
   Draft,
   FileDiff,
@@ -20,8 +23,19 @@ import type {
   PullsState,
   PullView,
   Repo,
+  TurnsState,
 } from '../types'
-import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, HARNESS_START, PANE_UI_START, PULLS_START, TRUST_KEY } from './constants'
+import {
+  CHECKPOINTS_START,
+  CONFIG_START,
+  GIT_HOOKS_START,
+  GRAPH_START,
+  HARNESS_START,
+  PANE_UI_START,
+  PULLS_START,
+  TRUST_KEY,
+  TURNS_START,
+} from './constants'
 import { DEFAULT_SETTINGS } from './helpers/config'
 import { errorText } from './helpers/text'
 import { isCurrentRepo, readRepo } from './repo'
@@ -39,6 +53,9 @@ const harnessState = atom({ plugin: 'sc-pane', key: 'harness' } as const, HARNES
 const harnessFileState = atom({ plugin: 'sc-pane', key: 'harnessFile' } as const, null)
 const pullsState = atom({ plugin: 'sc-pane', key: 'pulls' } as const, PULLS_START)
 const pullViewState = atom({ plugin: 'sc-pane', key: 'pullView' } as const, null)
+const checkpointsState = atom({ plugin: 'sc-pane', key: 'checkpoints' } as const, CHECKPOINTS_START)
+const checkpointViewState = atom({ plugin: 'sc-pane', key: 'checkpointView' } as const, null)
+const turnsState = atom({ plugin: 'sc-pane', key: 'turns' } as const, TURNS_START)
 
 // `stored` is whatever was saved, `repo` the same only when it has the current shape.
 export type PaneView = {
@@ -84,9 +101,14 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
 export async function readConfigState($: EngineInterface): Promise<ConfigState> {
   const saved: Partial<ConfigState> | null = await read($, configState)
   const config = { ...CONFIG_START, ...saved }
-  // Settings saved by an earlier version may lack the newer keys (`hooks`, `pullHosts`).
+  // Settings saved by an earlier version may lack the newer keys (`hooks`, `pullHosts`, `checkpoints`).
   const settings = config.settings
-    ? { ...DEFAULT_SETTINGS, ...config.settings, hooks: { ...DEFAULT_SETTINGS.hooks, ...config.settings.hooks } }
+    ? {
+        ...DEFAULT_SETTINGS,
+        ...config.settings,
+        hooks: { ...DEFAULT_SETTINGS.hooks, ...config.settings.hooks },
+        checkpoints: { ...DEFAULT_SETTINGS.checkpoints, ...config.settings.checkpoints },
+      }
     : null
 
   return { ...config, settings }
@@ -429,6 +451,101 @@ export async function editPullView($: EngineInterface, opened: PullView, change:
 export async function editPullDiff($: EngineInterface, opened: PullView, path: string, change: Partial<PullFileDiff>) {
   const shown = (await readPullView($))?.diff
   if (shown && shown.path === path) await editPullView($, opened, { diff: { ...shown, ...change } })
+}
+
+// Everything the Checkpoints tab draws from, in one read (FR-CKP-*).
+export type CheckpointsView = {
+  stored: Repo | null
+  repo: Repo | null
+  busy: string | null
+  notice: Notice | null
+  ui: PaneUi
+  config: ConfigState
+  checkpoints: CheckpointsState
+  view: CheckpointView | null
+  isWorking: boolean
+}
+
+export async function readCheckpointsView($: EngineInterface): Promise<CheckpointsView> {
+  const stored = await read($, repoState)
+  const busy = await read($, busyState)
+  const notice = await read($, noticeState)
+  const saved: Partial<PaneUi> = await read($, uiState)
+  const config = await readConfigState($)
+  const checkpoints = await readCheckpointsState($)
+  const view = await readCheckpointView($)
+  const { running } = await readTurns($)
+
+  return {
+    stored,
+    repo: isCurrentRepo(stored) ? stored : null,
+    busy,
+    notice,
+    ui: { ...PANE_UI_START, ...saved },
+    config,
+    checkpoints,
+    view,
+    isWorking: running.length > 0,
+  }
+}
+
+// The last read of the checkpoints; a value saved by an earlier version is merged over the defaults.
+export async function readCheckpointsState($: EngineInterface): Promise<CheckpointsState> {
+  const saved: Partial<CheckpointsState> | null = await read($, checkpointsState)
+
+  return { ...CHECKPOINTS_START, ...saved }
+}
+
+// Changes the list's state, and only when the change is new.
+export async function editCheckpoints($: EngineInterface, change: Partial<CheckpointsState>) {
+  const current = await readCheckpointsState($)
+  if (JSON.stringify({ ...current, ...change }) !== JSON.stringify(current)) {
+    await update($, checkpointsState, state => ({ ...CHECKPOINTS_START, ...state, ...change }))
+  }
+}
+
+// The open checkpoint (FR-CKP-8), or null for the list. A value without the fields this version reads counts as none.
+export async function readCheckpointView($: EngineInterface): Promise<CheckpointView | null> {
+  const saved: Partial<CheckpointView> | null = await read($, checkpointViewState)
+  if (!saved || typeof saved.checkpoint?.id !== 'string' || typeof saved.checkpoint.commit !== 'string') return null
+
+  return { now: null, files: null, filesNote: null, diff: null, ...saved, checkpoint: saved.checkpoint }
+}
+
+export async function openCheckpointView($: EngineInterface, checkpoint: Checkpoint | null) {
+  const next = checkpoint && { checkpoint, now: null, files: null, filesNote: null, diff: null }
+  await update($, checkpointViewState, () => next)
+}
+
+// Changes the open checkpoint only while `opened` is still the one open when the write lands, and only when the change is
+// new, so a read that finishes after the person went back or opened another is dropped.
+export async function editCheckpointView($: EngineInterface, opened: CheckpointView, change: Partial<CheckpointView>) {
+  const shown = await readCheckpointView($)
+  if (!shown || shown.checkpoint.id !== opened.checkpoint.id) return
+  if (JSON.stringify({ ...shown, ...change }) !== JSON.stringify(shown)) {
+    await update($, checkpointViewState, view => (view?.checkpoint.id === opened.checkpoint.id ? { ...view, ...change } : view))
+  }
+}
+
+// The same for the diff open in it, by its file.
+export async function editCheckpointDiff($: EngineInterface, opened: CheckpointView, path: string, change: Partial<NonNullable<CheckpointView['diff']>>) {
+  const shown = (await readCheckpointView($))?.diff
+  if (shown && shown.path === path) await editCheckpointView($, opened, { diff: { ...shown, ...change } })
+}
+
+// What the pane follows of Claude's turns (FR-CKP-4, FR-CKP-10, FR-CKP-15); read while drawing, it subscribes the pane.
+export async function readTurns($: EngineInterface): Promise<TurnsState> {
+  const saved: Partial<TurnsState> | null = await read($, turnsState)
+
+  return { ...TURNS_START, ...saved }
+}
+
+export async function editTurns($: EngineInterface, change: (turns: TurnsState) => Partial<TurnsState>) {
+  await update($, turnsState, saved => {
+    const turns = { ...TURNS_START, ...saved }
+
+    return { ...turns, ...change(turns) }
+  })
 }
 
 // The plugins and MCP servers the engine reports for the session (FR-HARN-2); none when it cannot say.

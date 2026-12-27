@@ -1,4 +1,4 @@
-import type { ConfigState, GitHooksState, GraphState, HarnessState, PaneUi, Prompt, PullsState } from '../types'
+import type { CheckpointsState, ConfigState, GitHooksState, GraphState, HarnessState, PaneUi, Prompt, PullsState, TurnsState } from '../types'
 import type { StashMode } from './types'
 
 export const PANE = 'sc-pane'
@@ -354,5 +354,44 @@ export const PULL_LIMIT = 100
 export const PULL_BODY_BUDGET = 20_000
 export const PULL_BODY_LINES = 8
 export const PULL_BODY_CHARS = 600
+
+// Checkpoints (FR-CKP-*): where git keeps them, and how many automatic ones stay unless a sc-pane.json says otherwise.
+export const CHECKPOINT_REFS = 'refs/sc-pane'
+export const CHECKPOINTS_KEPT = 20
+// A save as a prompt is sent may hold it up this long at most (FR-CKP-18); any other call for one gets the second.
+export const PROMPT_SAVE_TIMEOUT = 10_000
+export const CHECKPOINT_TIMEOUT = 120_000
+// A new file over this many bytes is left out of a checkpoint and named in it (FR-CKP-3). The folders that hold new files are
+// listed for their sizes, this many at most.
+export const LEFT_OUT_BYTES = 50 * 1024 * 1024
+export const SIZED_FOLDERS = 200
+// The characters of a prompt's first line in an automatic name, and of a name the person gives.
+export const PROMPT_NAME_CHARS = 60
+export const CHECKPOINT_NAME_CHARS = 120
+// The files the note to Claude names after a restore (FR-CKP-15).
+export const RESTORED_FILES_NAMED = 50
+// The busy label of a restore: a prompt sent meanwhile waits for it to end.
+export const RESTORING = 'Restoring…'
+export const SAVING_CHECKPOINT = 'Saving a checkpoint…'
+// Who a checkpoint's commit says made it, so that saving needs no name or email in the person's git settings.
+export const CHECKPOINT_IDENTITY = {
+  GIT_AUTHOR_NAME: 'sc-pane',
+  GIT_AUTHOR_EMAIL: 'sc-pane@localhost',
+  GIT_COMMITTER_NAME: 'sc-pane',
+  GIT_COMMITTER_EMAIL: 'sc-pane@localhost',
+}
+
+export const CHECKPOINTS_START: CheckpointsState = {
+  root: null,
+  rows: null,
+  changed: {},
+  missing: [],
+  note: null,
+  saveProblem: null,
+  text: '',
+  reading: null,
+}
+
+export const TURNS_START: TurnsState = { running: [], savedFor: null, restores: [] }
 
 export const PULL_FORK_NOTE = "The source is a fork: its files can't be read here. Open in browser shows them."

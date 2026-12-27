@@ -1,6 +1,6 @@
 // sc-pane.json (FR-CFG-*): checks one file's text and resolves the files over the `/config` options. Pure, no `$`.
-import type { ConfigSource, Effort, HookSettings, OwnHost, Settings } from '../../types'
-import { SUBJECT_LIMIT } from '../constants'
+import type { CheckpointSettings, ConfigSource, Effort, HookSettings, OwnHost, Settings } from '../../types'
+import { CHECKPOINTS_KEPT, SUBJECT_LIMIT } from '../constants'
 import type { ConfigOptions } from '../types'
 import { RUN_EVENTS } from './gitHooks'
 import { isKnownPart, placeholdersOf } from './template'
@@ -42,6 +42,7 @@ export type ConfigLayer = {
   }
   hooks?: { enabled?: boolean; skip?: string[]; paths?: string[] }
   pullRequests?: { hosts?: Record<string, OwnHost> }
+  checkpoints?: { auto?: boolean; keep?: number }
 }
 
 export type ParsedConfig = { layer: ConfigLayer; problems: string[] }
@@ -117,10 +118,10 @@ function bodyTemplate(value: unknown, key: string): Checked<string[] | false> {
   return problem ? { problem } : { value }
 }
 
-function subjectLength(value: unknown, key: string): Checked<number> {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 20 && value <= 200
+function wholeNumber(value: unknown, key: string, from: number, to: number): Checked<number> {
+  return typeof value === 'number' && Number.isInteger(value) && value >= from && value <= to
     ? { value }
-    : { problem: `${key} must be a whole number from 20 to 200` }
+    : { problem: `${key} must be a whole number from ${from} to ${to}` }
 }
 
 function regularExpression(value: unknown, key: string): Checked<string> {
@@ -168,7 +169,7 @@ const MESSAGE_RULES: Record<string, Rule> = {
   body: bodyTemplate,
   types: (value, key) => textList(value, key, true),
   scopes: (value, key) => textList(value, key, true),
-  subjectMaxLength: subjectLength,
+  subjectMaxLength: (value, key) => wholeNumber(value, key, 20, 200),
 }
 
 const TICKET_RULES: Record<string, Rule> = { fromBranch: regularExpression }
@@ -180,6 +181,8 @@ const HOOKS_RULES: Record<string, Rule> = {
 }
 
 const PULL_REQUESTS_RULES: Record<string, Rule> = { hosts: ownHosts }
+
+const CHECKPOINTS_RULES: Record<string, Rule> = { auto: yesNo, keep: (value, key) => wholeNumber(value, key, 1, 200) }
 
 // Checks one section against its rules: a key that passes is kept, any other is reported and left out.
 function section(value: unknown, name: string, rules: Record<string, Rule>, problems: string[]): Record<string, unknown> {
@@ -228,6 +231,7 @@ export function parseConfig(source: string, from: ConfigSource = 'user'): Parsed
     if (key === 'generate') layer.generate = section(item, key, GENERATE_RULES, problems)
     else if (key === 'message') layer.message = section(item, key, MESSAGE_RULES, problems)
     else if (key === 'hooks') layer.hooks = section(item, key, HOOKS_RULES, problems)
+    else if (key === 'checkpoints') layer.checkpoints = section(item, key, CHECKPOINTS_RULES, problems)
     else if (key === 'pullRequests' && from === 'repo') problems.push(`${key} works in your own sc-pane.json only`)
     else if (key === 'pullRequests') layer.pullRequests = section(item, key, PULL_REQUESTS_RULES, problems)
     else if (LATER_SECTIONS.includes(key)) problems.push(`${key} is not supported in this version yet`)
@@ -250,6 +254,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ticketPattern: null,
   hooks: { enabled: true, enabledFrom: null, skip: [], paths: null, pathsFrom: null },
   pullHosts: {},
+  checkpoints: { auto: true, autoFrom: null, keep: CHECKPOINTS_KEPT },
 }
 
 // The hooks settings: on unless a file turns them off; each key from the last file that sets it, with that file.
@@ -270,6 +275,20 @@ function resolveHooks(layers: readonly ConfigLayer[]): HookSettings {
   }
 
   return hooks
+}
+
+// Checkpoints: each key from the last file that sets it, with the file that turned automatic saving on or off (FR-CKP-16).
+function resolveCheckpoints(layers: readonly ConfigLayer[]): CheckpointSettings {
+  const settings: CheckpointSettings = { ...DEFAULT_SETTINGS.checkpoints }
+  for (const { checkpoints: set, source } of layers) {
+    if (set?.auto !== undefined) {
+      settings.auto = set.auto
+      settings.autoFrom = source ?? null
+    }
+    if (set?.keep !== undefined) settings.keep = set.keep
+  }
+
+  return settings
 }
 
 // The settings in force: the built-in defaults, then the `/config` options, then each file in order (the user's,
@@ -295,5 +314,6 @@ export function resolveSettings(options: ConfigOptions, layers: readonly ConfigL
     ticketPattern: ticket.fromBranch ?? preset?.ticketPattern ?? null,
     hooks: resolveHooks(layers),
     pullHosts: layers.findLast(layer => layer.source !== 'repo' && layer.pullRequests?.hosts)?.pullRequests?.hosts ?? {},
+    checkpoints: resolveCheckpoints(layers),
   }
 }

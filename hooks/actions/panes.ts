@@ -3,15 +3,16 @@ import type { EngineInterface } from 'claude-code'
 import type { PaneUi } from '../../types'
 import { loadSettingsAndReport } from '../config'
 import { PANE, TITLE } from '../constants'
-import { isBusy, readTab, refresh, requireRepo, setUi } from '../store'
+import { isBusy, readTab, refresh, requireRepo, setUi, storedRepo } from '../store'
 import type { ConfigOptions } from '../types'
+import { isClaudeWorking, refreshCheckpoints, refreshCheckpointsIfShown } from './checkpoints'
 import { refreshDiff } from './diff'
 import { refreshGitHooks } from './gitHooks'
 import { refreshGraph } from './graph'
 import { refreshHarnessAll, refreshHarnessIfChanged } from './harness'
 import { refreshPulls, refreshPullsIfShown } from './pullRequests'
 
-// One pane with five tabs, Source Control, Graph, Git hooks, Harness and Pull requests (FR-PANE-1, FR-PANE-2).
+// One pane with six tabs: Source Control, Checkpoints, Graph, Git hooks, Harness and Pull requests (FR-PANE-1, FR-PANE-2).
 export async function openPane($: EngineInterface, tab: PaneUi['tab'] = 'changes') {
   await setUi($, { tab })
   return $.ui.open({ id: PANE, title: TITLE })
@@ -72,10 +73,17 @@ export async function refreshOpenPanes($: EngineInterface, options: ConfigOption
   if (await isBusy($)) return
   if (!(await isPaneOpen($))) return
 
+  const before = JSON.stringify(await storedRepo($))
   const repo = await refresh($)
   if (repo) await loadSettingsAndReport($, repo.root, options)
   const tab = await readTab($)
   if (tab === 'changes') await refreshDiff($)
+  if (tab === 'checkpoints') {
+    // Comparing with the files now costs a snapshot, so only when something changed (FR-CKP-17). Asking whether Claude works
+    // also clears a turn whose end the pane did not hear of, which would keep Restore dimmed.
+    if (JSON.stringify(repo) !== before) await refreshCheckpoints($)
+    await isClaudeWorking($)
+  }
   if (tab === 'graph') await refreshGraph($)
   if (tab === 'hooks') await refreshGitHooks($)
   if (tab === 'harness') await refreshHarnessIfChanged($)
@@ -94,6 +102,7 @@ export async function refreshAfterTurn($: EngineInterface, options: ConfigOption
   // Claude may have added a skill, a command or a hook (FR-HARN-10).
   const isHarnessShown = (await isPaneOpen($).catch(() => false)) && (await readTab($)) === 'harness'
   if (isHarnessShown) await refreshHarnessAll($).catch(() => undefined)
+  if (isMain) await refreshCheckpointsIfShown($).catch(() => undefined)
   // Claude may have pushed or opened a pull request. A host may be slow, so the turn does not wait for it; and many
   // subagents may end in one turn, so only the main one asks it (FR-PR-10).
   if (isMain) void refreshPullsIfShown($).catch(() => undefined)

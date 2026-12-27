@@ -121,6 +121,23 @@
           "examples": [{ "git.example.ie": "gitlab" }]
         }
       }
+    },
+    "checkpoints": {
+      "description": "The Checkpoints tab: snapshots of your files that the pane saves in git before each prompt, so you can go back.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto": {
+          "description": "Whether a checkpoint is saved before each prompt. Default: true. With false, only the ones you save yourself are kept.",
+          "type": "boolean"
+        },
+        "keep": {
+          "description": "How many of the automatic checkpoints stay. Default: 20. The ones you save yourself stay until you delete them.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      }
     }
   }
 }

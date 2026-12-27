@@ -3,6 +3,26 @@ import type { On, ProcessRunResult } from 'claude-code'
 
 import { BUTTON, BUTTON_ICON, ICON, INK, PRIMARY, ROUNDED, TINT } from '../hooks/constants'
 import { refPills } from '../hooks/helpers/branches'
+import {
+  checkpointMessage,
+  checkpointsLine,
+  chosenName,
+  expired,
+  leftOutText,
+  linkedIds,
+  parseChangeCounts,
+  parseCheckpoints,
+  promptName,
+  refusal,
+  restoredFileText,
+  restoredText,
+  restoreFileQuestion,
+  restoreNote,
+  restoreNoteText,
+  restoreQuestion,
+  savedText,
+  sinceText,
+} from '../hooks/helpers/checkpoints'
 import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
 import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/diff'
 import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, prePushLine } from '../hooks/helpers/gitHooks'
@@ -51,7 +71,7 @@ import {
 import { draftOf, messageText, middleCut, shortAge, shortDir, shortSubject, wrapText } from '../hooks/helpers/text'
 import { fileTree } from '../hooks/helpers/tree'
 import { liveSvg } from '../hooks/helpers/view'
-import type { Operation, PullHost, PullRemote, PullRequest } from '../types'
+import type { Checkpoint, Operation, PullHost, PullRemote, PullRequest } from '../types'
 
 const PANE = {
   plugin: 'sc-pane',
@@ -3959,6 +3979,631 @@ test('FR-OP-5 FR-CHG-3 Unstage all keeps an open operation open, and the marks o
     await ui.press({ key: 'refresh' })
     await ui.press({ key: 'unstage-all' })
     expect(ran(calls, 'reset')).toEqual([['-q']])
+    await ui.unmount()
+  }
+})
+
+// Checkpoints (FR-CKP-*). The save, compare and restore steps were checked against real git (section 7); here a stand-in
+// keeps files, trees and refs in memory, so a test sees what the tab and the prompt do with them.
+const CHECKPOINTS = 'refs/sc-pane/main'
+
+type Files = Record<string, string>
+
+function checkpointGit(calls: Call[], disk: Files, start: { branch?: string; saveFails?: string } = {}) {
+  const trees: Files[] = []
+  const commits = new Map<string, { tree: string; message: string }>()
+  const refs = new Map<string, string>()
+  const repo = { branch: 'feature/scm', branches: ['feature/scm', 'main'], saveFails: undefined as string | undefined, slow: 0, ...start }
+  const idOf = (index: number) => String(index).padStart(40, '0')
+  const treeOf = (id: string) => trees[Number(commits.get(id)?.tree ?? id)] ?? {}
+  const differ = (from: string, to: string) => {
+    const [a, b] = [treeOf(from), treeOf(to)]
+    const paths = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().filter(path => a[path] !== b[path])
+
+    return paths.map(path => ({ path, code: a[path] === undefined ? 'A' : b[path] === undefined ? 'D' : 'M' }))
+  }
+  const other = fakeGit([], () => status('+0 -0', CHANGED, repo.branch))
+  const answerTo = (argv: readonly string[], stdin = '') => {
+    const rest = argv.slice(1).filter((arg, at, all) => arg !== '-c' && all[at - 1] !== '-c' && arg !== '--literal-pathspecs')
+    const [command = '', ...args] = rest
+    const scope = args.includes('--') ? args.slice(args.indexOf('--') + 1).map(arg => arg.replace(':(top,literal)', '')) : null
+    const pair = args.filter(arg => /^\d{40}$|^c\d+$/.test(arg)) as [string, string]
+    if (command === 'write-tree') {
+      if (repo.saveFails) return fail(repo.saveFails)
+      const same = trees.findIndex(tree => JSON.stringify(tree) === JSON.stringify(disk))
+      if (same < 0) trees.push({ ...disk })
+
+      return ok(`${idOf(same < 0 ? trees.length - 1 : same)}\n`)
+    }
+    if (command === 'commit-tree') {
+      const id = `c${commits.size + 1}`
+      commits.set(id, { tree: args[0] ?? '', message: stdin })
+
+      return ok(`${id}\n`)
+    }
+    if (command === 'update-ref' && args[0] === '--stdin') {
+      for (const line of stdin.split('\n')) refs.delete(line.replace('delete ', ''))
+
+      return ok()
+    }
+    if (command === 'update-ref') {
+      refs.set(args[0] ?? '', args[1] ?? '')
+
+      return ok()
+    }
+    if (command === 'for-each-ref' && args.at(-1) === CHECKPOINTS) {
+      return ok([...refs].map(([ref, id]) => [ref, id, commits.get(id)?.tree, commits.get(id)?.message].join('\x1f') + '\x1e\n').join(''))
+    }
+    if (command === 'for-each-ref' && args[0] === '--format=%(refname)') return ok(repo.branches.map(name => `refs/heads/${name}\n`).join(''))
+    if (command === 'symbolic-ref' && args.at(-1) === 'HEAD') return repo.branch ? ok(`${repo.branch}\n`) : fail('')
+    if (command === 'switch') {
+      repo.branch = args[0] ?? ''
+
+      return ok()
+    }
+    if (command === 'diff-tree') {
+      const lines = stdin.split('\n').filter(Boolean)
+
+      return ok(lines.map(line => [line, ...differ(...(line.split(' ') as [string, string])).map(file => file.path), ''].join('\n')).join(''))
+    }
+    if (command === 'diff' && pair.length === 2) {
+      const files = differ(...pair).filter(file => !scope || scope.includes(file.path))
+      if (args.includes('--name-status')) return ok(files.map(file => `${file.code}\0${file.path}\0`).join(''))
+      if (args.includes('--numstat')) return ok(files.map(file => `2\t1\t${file.path}\0`).join(''))
+
+      return ok(fileDiff(scope?.[0] ?? ''))
+    }
+    if (command === 'restore' && stdin) {
+      const source = treeOf(args.find(arg => arg.startsWith('--source='))?.slice(9) ?? '')
+      for (const path of stdin.split('\0')) disk[path] = source[path] ?? ''
+
+      return ok()
+    }
+    if (command === 'check-ignore' || command === 'add' || command === 'reset' || command === 'ls-files') return ok()
+
+    return null
+  }
+
+  return {
+    disk,
+    repo,
+    names: () => parseNames([...refs.values()].map(id => commits.get(id)?.message ?? '')),
+    run: async (_$: unknown, e: { argv: readonly string[]; init?: { stdin?: string } }) => {
+      calls.push({ argv: e.argv, stdin: e.init?.stdin })
+
+      return answerTo(e.argv, e.init?.stdin) ?? other(_$, e)
+    },
+  }
+}
+
+function parseNames(messages: string[]): string[] {
+  return messages.map(message => message.split('\n')[0] ?? '').reverse()
+}
+
+type Sent = { text: string; context?: readonly string[] }
+
+// The engine's side of a session for the checkpoints: prompts that go through, turns, files removed from the fake disk.
+function checkpointEngine(on: On, git: ReturnType<typeof checkpointGit>, files: Record<string, string> = {}) {
+  const sent: Sent[] = []
+  const session = { status: 'idle' as 'busy' | 'idle' }
+  configFiles(on, files)
+  on('process.run', git.run)
+  on('fs.remove', async (_$, e) => {
+    for (const path of Object.keys(git.disk)) if (isPath(e.path, `C:/repo/${path}`)) delete git.disk[path]
+
+    return { value: undefined }
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+  on('ui.panes', async () => ({ value: [{ id: 'sc-pane', title: 'Source Control', isShown: true }] as never }))
+  on('command.register', async (_$, e) => ({ value: { command: e.name } }))
+  on('session.start', async (_$, e) => ({ cwd: e.cwd }))
+  on('session.info', async () => ({ value: { state: { status: session.status } } as never }))
+  on('turn.start', async (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', async () => ({ text: '' }))
+  on('prompt.submit', async (_$, e) => {
+    sent.push({ text: e.text, context: e.context })
+
+    return e.text === 'refuse me' ? { drop: 'not now' } : { text: e.text }
+  })
+
+  return { sent, session }
+}
+
+const COMPOSER = { wait: false, origin: { kind: 'composer' } } as const
+
+test('FR-CKP-2 FR-CKP-3 FR-CKP-6 NFR-2 checkpoints read back as they were written, newest first', () => {
+  const written = { name: 'Login works', isNamed: true, branch: 'feature/scm', leftOut: ['media/a\nb.mp4', 'inner/'] }
+  const message = checkpointMessage(written)
+  expect(message).toBe('Login works\n\nkind: named\nbranch: feature/scm\nleft-out: ["media/a\\nb.mp4","inner/"]\n')
+  const record = (ref: string, text: string) => `${ref}\x1fc1\x1ft1\x1f${text}\x1e\n`
+  const auto = checkpointMessage({ name: 'Before: a\tb', isNamed: false, branch: null, leftOut: [] })
+  const rows = parseCheckpoints(
+    record(`${CHECKPOINTS}/1000-aaa`, message) +
+      record(`${CHECKPOINTS}/2000-bbb`, auto) +
+      // Refs that are not the pane's: another name, no kind.
+      record(`${CHECKPOINTS}/mine`, message) +
+      record(`${CHECKPOINTS}/3000-ccc`, 'Someone else\n'),
+    CHECKPOINTS,
+  )
+  expect(rows).toEqual([
+    { id: '2000-bbb', commit: 'c1', tree: 't1', name: 'Before: a b', isNamed: false, branch: null, leftOut: [], at: 2000 },
+    { id: '1000-aaa', commit: 'c1', tree: 't1', ...written, at: 1000 },
+  ])
+
+  // Only automatic ones expire, the oldest first, and never the one open in the tab.
+  const many = Array.from({ length: 6 }, (_, at) => ({ ...rows[0]!, id: `a${at}`, isNamed: at === 5 }))
+  expect(expired(many, 2).map(row => row.id)).toEqual(['a2', 'a3', 'a4'])
+  expect(expired(many, 2, 'a3').map(row => row.id)).toEqual(['a2', 'a4'])
+  expect(linkedIds('refs/sc-pane/worktrees/side/1-a\nrefs/sc-pane/worktrees/side/2-b\nrefs/sc-pane/main/3-c\n', 'refs/sc-pane')).toEqual(['side'])
+
+  const [a, b, now] = ['a'.repeat(40), 'b'.repeat(40), 'c'.repeat(40)]
+  const compared = `${a} ${now}\nx.ts\ny.ts\n${b} ${now}\n`
+  expect([...parseChangeCounts(compared, false)]).toEqual([[a, 2], [b, 0]])
+  // The last pair of an answer that was cut is not counted.
+  expect([...parseChangeCounts(compared, true)]).toEqual([[a, 2]])
+})
+
+test('FR-CKP-4 FR-CKP-5 a checkpoint is named by the prompt, by hand, or by branch and time', () => {
+  expect(promptName('\n  Add a login page\nwith tests')).toBe('Before: Add a login page')
+  expect(promptName('x'.repeat(100))).toHaveLength('Before: '.length + 60)
+  expect(promptName('Tidy\tup\u0007')).toBe('Before: Tidy up')
+  expect(promptName('  ')).toBe('Before: a prompt with no text')
+  expect(promptName('<task-notification>…', 'task-notification')).toBe('Before: a background task that finished')
+  expect(chosenName(' Login works ', 'main', 0)).toBe('Login works')
+  const at = new Date(2026, 11, 27, 14, 5).getTime()
+  expect(chosenName('', 'main', at)).toBe('main, 27 Dec 14:05')
+  expect(chosenName('', null, at)).toBe('No branch, 27 Dec 14:05')
+})
+
+test('FR-CKP-7 FR-CKP-10 FR-CKP-11 FR-CKP-13 FR-CKP-15 the state line, the refusals, the questions and the note say what happens', () => {
+  const settings = DEFAULT_SETTINGS.checkpoints
+  expect(checkpointsLine(settings, null)).toMatchObject({ tone: 'success', hint: 'Keeps the last 20. Files git ignores are not saved.' })
+  expect(checkpointsLine(settings, 'fatal: no space')).toMatchObject({ tone: 'warning', lead: '● The last automatic save failed', hint: 'fatal: no space' })
+  expect(checkpointsLine({ ...settings, auto: false, autoFrom: 'repo' }, 'x')).toMatchObject({ tone: 'dim', file: '.claude/sc-pane.json' })
+  expect(checkpointsLine({ ...settings, auto: false, autoFrom: 'user' }, null).file).toBe('~/.claude/sc-pane.json')
+
+  const on = { branch: 'main' }
+  const repo = { branch: 'main', operation: null }
+  expect(refusal(on, repo, [], false)).toBe(null)
+  expect(refusal(on, repo, [], true)?.text).toBe('Claude is still working. Stop it or wait, then restore.')
+  expect(refusal(on, { ...repo, branch: 'feature/upload-retry' }, [], true)).toEqual({
+    kind: 'branch',
+    text: 'You are on feature/upload-retry. Switch to main to restore this checkpoint.',
+  })
+  expect(refusal(on, { ...repo, branch: 'detached HEAD' }, [], false)?.text).toBe('No branch is checked out. Switch to main to restore this checkpoint.')
+  const merge: Operation = { kind: 'merge', name: 'dev', step: null, series: null }
+  expect(refusal(on, { ...repo, operation: merge }, [], false)).toEqual({ kind: 'later', text: 'Finish or abort the merge on the Source Control tab first.' })
+  expect(refusal(on, { ...repo, branch: 'dev' }, ['main'], false)?.kind).toBe('gone')
+  // Before the first commit a branch is checked out that no ref names yet.
+  expect(refusal(on, repo, ['main'], false)).toBe(null)
+  expect(refusal({ branch: null }, repo, [], false)?.kind).toBe('gone')
+
+  const files = [{ path: 'a.ts', code: 'M' }, { path: 'src/b.ts', code: 'D' }, { path: 'c.ts', code: 'A' }]
+  expect(restoreQuestion('Login works', files, true)).toBe(
+    'Restore “Login works”? 2 files go back to how they were and 1 added since is deleted. ' +
+      'Your files as they are now are saved first, so you can undo this. Nothing stays staged.',
+  )
+  expect(restoreQuestion('X', files.slice(2), false)).toBe('Restore “X”? 1 file added since is deleted. Your files as they are now are saved first, so you can undo this.')
+  expect(restoreFileQuestion('X', files[2]!)).toEqual({ text: 'Delete c.ts? It was not there at “X”. It is saved first.', label: 'Delete' })
+  expect(restoreFileQuestion('X', files[1]!).text).toBe('Restore b.ts from “X”? The file as it is now is saved first, so you can undo this.')
+  expect(restoredText('X', { files: ['a.ts'], kept: [] })).toBe('Restored “X”: 1 file')
+  expect(restoredText('X', { files: [], kept: ['.env'] })).toBe('Restored “X”: 0 files. Left as they are, since git ignores them there: .env')
+  expect(restoredFileText('X', 'src/b.ts', { files: ['src/b.ts'], deleted: [], kept: [] })).toBe('Restored b.ts from “X”.')
+  expect(restoredFileText('X', 'c.ts', { files: ['c.ts'], deleted: ['c.ts'], kept: [] })).toBe('Deleted c.ts, which was not there at “X”.')
+  expect(() => restoredFileText('X', 'build', { files: [], deleted: [], kept: ['build'] })).toThrow('build was left as it is')
+
+  expect(sinceText(0)).toBe('No changes since')
+  expect(sinceText(1)).toBe('1 file changed since')
+  expect(sinceText(undefined)).toBe('')
+  expect(leftOutText([])).toBe(null)
+  expect(leftOutText(['demo.mp4', 'inner/'])).toBe('Not saved: demo.mp4 (over 50 MB), inner/ (a git repository of its own).')
+  expect(savedText({ name: 'X', leftOut: ['demo.mp4'] })).toBe('Saved “X”. Not saved: demo.mp4 (over 50 MB).')
+
+  const note = restoreNoteText([restoreNote('X', Array.from({ length: 60 }, (_, at) => `f${at}.ts`))])
+  expect(note).toContain('checkpoint “X”')
+  expect(note).toContain('60 files changed on disk')
+  expect(note).toContain('- f49.ts\n- and 10 more\n')
+  expect(note).not.toContain('- f50.ts')
+})
+
+test('FR-CKP-16 FR-CFG-1 FR-CFG-2 checkpoints.auto and checkpoints.keep work in either file', () => {
+  const of = (checkpoints: unknown) => parseConfig(JSON.stringify({ checkpoints }))
+  expect(of({ auto: false, keep: 5 })).toMatchObject({ layer: { checkpoints: { auto: false, keep: 5 } }, problems: [] })
+  for (const bad of [{ keep: 0 }, { keep: 201 }, { keep: 1.5 }, { auto: 'no' }, { every: 3 }]) expect([bad, of(bad).problems.length]).toEqual([bad, 1])
+
+  const options = { model: 'haiku', includeBody: true }
+  const user = { ...of({ auto: false, keep: 5 }).layer, source: 'user' as const }
+  const repo = { ...of({ keep: 50 }).layer, source: 'repo' as const }
+  expect(resolveSettings(options, []).checkpoints).toEqual({ auto: true, autoFrom: null, keep: 20 })
+  expect(resolveSettings(options, [user, repo]).checkpoints).toEqual({ auto: false, autoFrom: 'user', keep: 50 })
+})
+
+test('FR-CKP-4 FR-CKP-6 FR-CKP-16 FR-CKP-18 each prompt saves once before it goes on, and no failure stops it', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'a.ts': '1' })
+  const files: Record<string, string> = {}
+  const { sent } = checkpointEngine(on, git, files)
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+  const prompt = async (text: string, more: object = {}) => {
+    await clock.advance(1000)
+    await $.prompt.submit({ text, ...COMPOSER, ...more } as never)
+    await clock.settle()
+  }
+  const turn = (text: string, agentId?: string) => $.turn.start({ text, turnId: 't1', agentId } as never)
+
+  await prompt('Add a login page\nwith tests')
+  await turn('Add a login page\nwith tests')
+  expect(git.names()).toEqual(['Before: Add a login page'])
+  expect(sent).toEqual([{ text: 'Add a login page\nwith tests', context: undefined }])
+  // git worked on an index of its own, and no hook or commit of the branch ran.
+  expect(ran(calls, 'commit')).toEqual([])
+
+  // Nothing changed, a prompt typed while Claude works, a subagent: no save. The typed one saves as its own turn starts.
+  await prompt('Go on')
+  git.disk['a.ts'] = '2'
+  await prompt('And a logout', { turnId: 't1' })
+  await turn('Look around', 'agent-1')
+  expect(git.names()).toHaveLength(1)
+  await clock.advance(1000)
+  await turn('And a logout')
+  expect(git.names()[0]).toBe('Before: And a logout')
+
+  // A failure lets the prompt through and shows on the tab; the next save clears it.
+  git.disk['a.ts'] = '3'
+  git.repo.saveFails = 'fatal: unable to write: No space left on device'
+  await prompt('Third')
+  expect(sent.at(-1)?.text).toBe('Third')
+  expect(git.names()).toHaveLength(2)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-checkpoints' })
+  expect(await ui.find({ text: '● The last automatic save failed' })).toBeDefined()
+  expect(await ui.find({ text: 'fatal: unable to write: No space left on device' })).toBeDefined()
+  git.repo.saveFails = undefined
+  await prompt('Fourth')
+  expect(await ui.find({ text: '● Saving before each prompt' })).toBeDefined()
+
+  // sc-pane.json says how many stay, and turns saving off.
+  files[REPO_FILE] = '{ "checkpoints": { "keep": 2 } }'
+  for (const n of ['5', '6', '7']) {
+    git.disk['a.ts'] = n
+    await prompt(`Prompt ${n}`)
+  }
+  expect(git.names()).toEqual(['Before: Prompt 7', 'Before: Prompt 6'])
+  files[REPO_FILE] = '{ "checkpoints": { "auto": false, "keep": 2 } }'
+  git.disk['a.ts'] = '8'
+  await prompt('Unsaved')
+  expect(git.names()).toHaveLength(2)
+  expect(sent.at(-1)?.text).toBe('Unsaved')
+  await ui.press({ key: 'checkpoints-refresh' })
+  expect(await ui.find({ text: /Turned off in/ })).toBeDefined()
+  await ui.press({ key: 'tab-changes' })
+  await ui.unmount()
+})
+
+test('FR-CKP-5 FR-CKP-1 the field, the ⋯ menu and /sc-pane-checkpoint save one by hand', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'a.ts': '1' })
+  checkpointEngine(on, git)
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-checkpoints' })
+    if (surface === 'desktop') {
+      expect(await ui.find({ text: 'No checkpoints yet' })).toBeDefined()
+      expect((await ui.find({ key: 'checkpoint-name' }))?.props.submitLabel).toBe('Checkpoint')
+      expect(await ui.find({ key: 'checkpoint-save' })).toBeUndefined()
+      await ui.input({ key: 'checkpoint-name', text: 'Login works', kind: 'change' })
+      await ui.input({ key: 'checkpoint-name', text: 'Login works', kind: 'submit' })
+      expect(await ui.find({ text: 'Saved “Login works”.' })).toBeDefined()
+      expect((await ui.find({ key: 'checkpoint-name' }))?.props.value).toBe('')
+    } else {
+      await clock.advance(1000)
+      await ui.input({ key: 'checkpoint-name', text: 'Tests pass', kind: 'change' })
+      await ui.press({ key: 'checkpoint-save' })
+      expect(await ui.find({ text: 'Saved “Tests pass”.' })).toBeDefined()
+    }
+    await ui.press({ key: 'tab-changes' })
+    await clock.advance(1000)
+    await ui.press({ key: 'more' })
+    await ui.press({ key: 'more-checkpoint' })
+    expect(git.names()[0]).toMatch(/^feature\/scm, \d+ Dec \d\d:\d\d$/)
+    await ui.unmount()
+  }
+
+  // A command saves without opening the pane, also while Claude works, and with nothing changed.
+  await clock.advance(1000)
+  const told = await $.command.run({ command: 'sc-pane-checkpoint', args: ' Before the refactor ' } as never)
+  expect(told).toMatchObject({ text: 'Saved “Before the refactor”.' })
+  git.repo.saveFails = 'fatal: disk full'
+  expect(await $.command.run({ command: 'sc-pane-checkpoint', args: '' } as never)).toMatchObject({ text: 'Could not save a checkpoint: fatal: disk full' })
+  expect(git.names()).toEqual(['Before the refactor', expect.any(String), 'Tests pass', expect.any(String), 'Login works'])
+})
+
+test('FR-CKP-7 FR-CKP-8 FR-CKP-9 FR-CKP-11 FR-CKP-13 FR-CKP-15 one opens to its files and their diffs, restores after the question, and Claude is told once', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'src/a.ts': '1', 'b.ts': '1' })
+  const { sent } = checkpointEngine(on, git)
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+
+  for (const surface of SURFACES) {
+    git.disk['src/a.ts'] = '1'
+    delete git.disk['new.ts']
+    await clock.advance(1000)
+    await $.command.run({ command: 'sc-pane-checkpoint', args: 'Login works' } as never)
+    Object.assign(git.disk, { 'src/a.ts': '2', 'new.ts': 'n' })
+    await clock.advance(180_000)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-checkpoints' })
+    expect(await ui.find({ text: '2 files changed since' })).toBeDefined()
+    const key = nodesOf(await ui.drawn()).find(node => node.type === 'Button' && node.props?.key?.startsWith('checkpoint:'))?.props?.key ?? ''
+    await ui.press({ key })
+
+    // Its files, letters read from the checkpoint to now, and one's diff.
+    expect(await ui.find({ key: 'checkpoint-file:new.ts' })).toBeDefined()
+    expect(await ui.find({ text: / · saved 3m ago/ })).toBeDefined()
+    await ui.press({ key: 'checkpoint-file:src/a.ts' })
+    expect(await ui.find({ text: '“Login works” against now' })).toBeDefined()
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    await ui.press({ key: 'diff-prev' })
+    // `new.ts` comes first in the list.
+    expect(await ui.find({ text: '1 of 2' })).toBeDefined()
+    await ui.press({ key: 'checkpoint-restore-file' })
+    expect(await ui.find({ text: 'Delete new.ts? It was not there at “Login works”. It is saved first.' })).toBeDefined()
+    expect(git.disk['new.ts']).toBe('n')
+    await ui.press({ key: 'checkpoint-cancel' })
+    expect(git.disk['new.ts']).toBe('n')
+    await ui.press({ key: 'checkpoint-restore-file' })
+    await ui.press({ key: 'checkpoint-confirm' })
+    expect(git.disk).toEqual({ 'src/a.ts': '2', 'b.ts': '1' })
+    expect(await ui.find({ text: 'Deleted new.ts, which was not there at “Login works”.' })).toBeDefined()
+
+    // Everything else goes back, after the question; the files as they were are saved first, and nothing stays staged.
+    expect(await ui.find({ key: 'checkpoint-file:new.ts' })).toBeUndefined()
+    await ui.press({ key: 'checkpoint-restore' })
+    expect(await ui.find({ text: /^Restore “Login works”\? 1 file goes back to how it was\./ })).toBeDefined()
+    calls.length = 0
+    await clock.advance(1000)
+    await ui.press({ key: 'checkpoint-confirm' })
+    expect(git.disk).toEqual({ 'src/a.ts': '1', 'b.ts': '1' })
+    expect(git.names()[0]).toBe('Before restoring: Login works')
+    expect(ran(calls, 'reset')).toEqual([['-q']])
+    expect(await ui.find({ text: 'Restored “Login works”: 1 file' })).toBeDefined()
+    expect(await ui.find({ key: 'checkpoint-back' })).toBeUndefined()
+
+    // The next prompt that gets through tells Claude, and only that one.
+    for (const text of ['refuse me', 'go on', 'and on']) {
+      await clock.advance(1000)
+      await $.prompt.submit({ text, ...COMPOSER, context: ['theirs'] } as never)
+    }
+    const [refused, told, after] = sent.slice(-3)
+    expect(refused?.context).toHaveLength(2)
+    expect(told?.context?.[0]).toBe('theirs')
+    expect(told?.context?.[1]).toContain('- new.ts')
+    expect(told?.context?.[1]).toContain('- src/a.ts')
+    expect(after?.context).toEqual(['theirs'])
+
+    // Delete asks too.
+    const left = nodesOf(await ui.drawn()).find(node => node.props?.key === key)
+    expect(left).toBeDefined()
+    await ui.press({ key })
+    await ui.press({ key: 'checkpoint-delete' })
+    expect(await ui.find({ text: 'Delete the checkpoint “Login works”? This cannot be undone. Your files stay as they are.' })).toBeDefined()
+    expect(git.names()).toContain('Login works')
+    await ui.press({ key: 'checkpoint-confirm' })
+    expect(git.names()).not.toContain('Login works')
+    expect(await ui.find({ text: 'Deleted the checkpoint “Login works”.' })).toBeDefined()
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+// Opens the newest checkpoint of the list.
+async function openNewest(ui: Presser & { drawn: () => Promise<unknown> }): Promise<string> {
+  const row = nodesOf(await ui.drawn()).find(node => node.type === 'Button' && node.props?.key?.startsWith('checkpoint:'))
+  const key = row?.props?.key ?? ''
+  await ui.press({ key })
+
+  return key
+}
+
+test('FR-CKP-10 Restore waits for Claude and an open operation, asks for its own branch, and is not there once that is gone', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'a.ts': '1' })
+  const files: Record<string, string> = {}
+  const { session } = checkpointEngine(on, git, files)
+  mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'sc-pane-checkpoint', args: 'Login works' } as never)
+  git.disk['a.ts'] = '2'
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-checkpoints' })
+    await openNewest(ui)
+    const restore = async () => (await ui.find({ key: 'checkpoint-restore' }))?.props.dimColor
+    expect(await restore()).toBeFalsy()
+
+    // Claude's own loop, then a subagent of it that goes on: Restore says why it waits.
+    session.status = 'busy'
+    await $.turn.start({ text: '', turnId: 't1' } as never)
+    await $.turn.start({ text: 'look', turnId: 't2', agentId: 'a1' } as never)
+    await $.turn.complete(TURN)
+    expect(await restore()).toBe(true)
+    expect(await ui.find({ text: 'Claude is still working. Stop it or wait, then restore.' })).toBeDefined()
+    await ui.press({ key: 'checkpoint-restore' })
+    expect(await ui.find({ key: 'checkpoint-confirm' })).toBeUndefined()
+    await $.turn.complete({ ...TURN, agentId: 'a1' })
+    expect(await restore()).toBeFalsy()
+
+    // A question left open goes when Claude starts again, and pressing its answer late would change nothing.
+    await ui.press({ key: 'checkpoint-restore' })
+    expect(await ui.find({ key: 'checkpoint-confirm' })).toBeDefined()
+    await $.turn.start({ text: '', turnId: 't3' } as never)
+    expect(await ui.find({ key: 'checkpoint-confirm' })).toBeUndefined()
+    // A turn whose end the pane never hears of holds nothing up once the session is idle.
+    session.status = 'idle'
+    await ui.press({ key: 'checkpoint-cancel' }).catch(() => undefined)
+    await ui.press({ key: 'checkpoint-restore' })
+    expect(await ui.find({ key: 'checkpoint-confirm' })).toBeDefined()
+    await ui.press({ key: 'checkpoint-cancel' })
+
+    // An operation git has open.
+    setGitDir(files, MERGING)
+    await ui.press({ key: 'checkpoints-refresh' })
+    expect(await ui.find({ text: 'Finish or abort the merge on the Source Control tab first.' })).toBeDefined()
+    expect(await restore()).toBe(true)
+    setGitDir(files, {})
+
+    // Another branch: Switch goes there, and Restore can run.
+    git.repo.branch = 'main'
+    await ui.press({ key: 'checkpoints-refresh' })
+    expect(await ui.find({ text: 'You are on main. Switch to feature/scm to restore this checkpoint.' })).toBeDefined()
+    expect(await restore()).toBe(true)
+    await ui.press({ key: 'checkpoint-switch' })
+    expect(git.repo.branch).toBe('feature/scm')
+    expect(await ui.find({ key: 'checkpoint-switch' })).toBeUndefined()
+    expect(await restore()).toBeFalsy()
+
+    // The branch is gone: read-only.
+    git.repo.branch = 'main'
+    git.repo.branches = ['main']
+    await ui.press({ key: 'checkpoints-refresh' })
+    expect(await ui.find({ text: 'feature/scm no longer exists. You can read this checkpoint, not restore it.' })).toBeDefined()
+    expect(await restore()).toBeUndefined()
+    expect(await ui.find({ key: 'checkpoint-delete' })).toBeDefined()
+    await ui.press({ key: 'checkpoint-file:a.ts' })
+    expect(await ui.find({ type: 'Code' })).toBeDefined()
+    expect(await ui.find({ key: 'checkpoint-restore-file' })).toBeUndefined()
+    Object.assign(git.repo, { branch: 'feature/scm', branches: ['feature/scm', 'main'] })
+    await ui.press({ key: 'diff-back' })
+    await ui.press({ key: 'checkpoint-back' })
+    await ui.press({ key: 'checkpoints-refresh' })
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+  // None of it restored anything.
+  expect(ran(calls, 'restore').concat(ran(calls, '--literal-pathspecs'))).toEqual([])
+  expect(git.disk).toEqual({ 'a.ts': '2' })
+})
+
+test('FR-CKP-11 when the files cannot be saved first, or changed meanwhile, nothing is restored', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'a.ts': '1' })
+  checkpointEngine(on, git)
+  mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'sc-pane-checkpoint', args: 'Login works' } as never)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab-checkpoints' })
+  expect(await ui.find({ text: 'No changes since' })).toBeDefined()
+  await openNewest(ui)
+  await ui.press({ key: 'checkpoint-restore' })
+  expect(await ui.find({ text: 'Nothing changed since this checkpoint, so there is nothing to restore.' })).toBeDefined()
+
+  git.disk['a.ts'] = '2'
+  await ui.press({ key: 'checkpoints-refresh' })
+  await ui.press({ key: 'checkpoint-restore' })
+  git.repo.saveFails = 'fatal: disk full'
+  await ui.press({ key: 'checkpoint-confirm' })
+  expect(git.disk).toEqual({ 'a.ts': '2' })
+  expect(await ui.find({ text: 'fatal: disk full' })).toBeDefined()
+  git.repo.saveFails = undefined
+
+  // Another branch was checked out in a terminal after the question was asked.
+  await ui.press({ key: 'checkpoints-refresh' })
+  await ui.press({ key: 'checkpoint-restore' })
+  git.repo.branch = 'main'
+  await ui.press({ key: 'checkpoint-confirm' })
+  expect(git.disk).toEqual({ 'a.ts': '2' })
+  expect(await ui.find({ text: 'You are on main. Switch to feature/scm to restore this checkpoint.' })).toBeDefined()
+  await ui.press({ key: 'tab-changes' })
+  await ui.unmount()
+})
+
+test('FR-CKP-17 the tab reads when it is shown, after a turn, and on the timer only when the repository changed', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'a.ts': '1' })
+  let entries = CHANGED
+  checkpointEngine(on, { ...git, run: async (_$, e) => (e.argv[1] === 'status' ? ok(status('+0 -0', entries)) : git.run(_$, e)) })
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'sc-pane-checkpoint', args: 'One' } as never)
+  await clock.settle()
+  const reads = () => ran(calls, 'write-tree').length
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  let before = reads()
+
+  // Nothing while another tab shows.
+  await $.turn.complete(TURN)
+  await clock.settle()
+  expect(reads()).toBe(before)
+  await ui.press({ key: 'tab-checkpoints' })
+  expect(reads()).toBe(before + 1)
+
+  before = reads()
+  await clock.advance(30_000)
+  expect(reads()).toBe(before)
+  entries = CHANGED.slice(1)
+  git.disk['a.ts'] = '2'
+  await clock.advance(5000)
+  await clock.settle()
+  expect(reads()).toBe(before + 1)
+  expect(await ui.find({ text: '1 file changed since' })).toBeDefined()
+
+  before = reads()
+  await $.turn.complete(TURN)
+  await clock.settle()
+  expect(reads()).toBe(before + 1)
+  await $.turn.complete({ ...TURN, agentId: 'a1' })
+  await clock.settle()
+  expect(reads()).toBe(before + 1)
+  await ui.press({ key: 'tab-changes' })
+  await ui.unmount()
+})
+
+test('BR-5 NFR-1 NFR-2 NFR-16 long lists and names are accepted on every surface, and a checkpoint lights as one row', async ($, on) => {
+  const calls: Call[] = []
+  const git = checkpointGit(calls, { 'a.ts': '1' })
+  checkpointEngine(on, git, { [USER_FILE]: '{ "checkpoints": { "keep": 200 } }' })
+  const clock = mock.clock(on, { now: NOW })
+  const long = 'feature/a-very-long-branch-name-that-keeps-going-and-going-until-no-pane-could-ever-hold-it'
+  Object.assign(git.repo, { branch: long, branches: [long] })
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+  for (let at = 0; at < 60; at += 1) {
+    await clock.advance(10)
+    git.disk['a.ts'] = String(at)
+    await $.command.run({ command: 'sc-pane-checkpoint', args: `${at} ${'long name '.repeat(30)}\u0007\t` } as never)
+    git.disk['a.ts'] = `${at}!`
+    await $.prompt.submit({ text: `\u0000${at} ${'word '.repeat(40)}`, ...COMPOSER } as never)
+  }
+  await clock.settle()
+  for (let at = 0; at < 80; at += 1) git.disk[`src/${'deep/'.repeat(12)}[id] ${at}\n.tsx`] = 'x'
+
+  for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface } as never)
+    await ui.press({ key: 'tab-checkpoints' })
+    const list = nodesOf(await ui.drawn())
+    const rows = list.filter(node => node.type === 'Button' && node.props?.key?.startsWith('checkpoint:'))
+    expect(rows).toHaveLength(100)
+    expect(list.filter(node => node.type === 'Text' && node.children?.includes('…and 10 more'))).toHaveLength(2)
+    if (surface === 'desktop') {
+      const id = rows[0]?.props?.key?.slice('checkpoint:'.length)
+      const row = list.find(node => node.type === 'Box' && node.props?.key === `checkpoint-row:${id}`)
+      expect(nodesOf(row).filter(node => node.type === 'Button')).toHaveLength(1)
+    }
+    await openNewest(ui)
+    expect(await ui.findAll({ key: 'checkpoint-back' })).toHaveLength(1)
+    expect(nodesOf(await ui.drawn()).filter(node => node.type === 'Button' && node.props?.key?.startsWith('checkpoint-file:'))).toHaveLength(50)
+    await ui.press({ key: 'checkpoint-delete' })
+    expect(await ui.find({ key: 'checkpoint-confirm' })).toBeDefined()
+    await ui.press({ key: 'checkpoint-cancel' })
+    await ui.press({ key: 'checkpoint-back' })
+    await ui.press({ key: 'tab-changes' })
     await ui.unmount()
   }
 })

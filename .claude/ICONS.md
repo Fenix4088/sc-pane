@@ -53,9 +53,9 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes; abort an operation | ↺ | File row, Discard all, the diff view's Discard, Abort (FR-OP-2) |
 | [`trash-2`](https://lucide.dev/icons/trash-2) | Delete the file | ↺ | An untracked file's row and the diff view's Delete, since both delete it |
 | [`chevron-down`](https://lucide.dev/icons/chevron-down) | Open, or opens a menu | ▾ | Commit menu; an open folder; a hook's open output |
-| [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Pull requests) |
-| [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff views' Previous (Source Control, Pull requests) |
-| [`arrow-left`](https://lucide.dev/icons/arrow-left) | Back | ‹ | Back in the diff views, in View file, in an open pull request and in the `⋯` menu's Branches list |
+| [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Checkpoints, Pull requests) |
+| [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff views' Previous (Source Control, Checkpoints, Pull requests) |
+| [`arrow-left`](https://lucide.dev/icons/arrow-left) | Back | ‹ | Back in the diff views, in View file, in an open checkpoint, in an open pull request and in the `⋯` menu's Branches list |
 | [`x`](https://lucide.dev/icons/x) | Dismiss | ✕ | The status line |
 | [`file-text`](https://lucide.dev/icons/file-text) | Read the file | View file | Harness: beside an open item's path |
 | [`copy`](https://lucide.dev/icons/copy) | Copy | Copy path | Harness: beside an open item's path |

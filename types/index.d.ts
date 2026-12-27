@@ -74,7 +74,7 @@ export type Prompt = {
 // dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
 // branch search's text while it is open, the ⋯ menu and its form.
 export type PaneUi = {
-  tab: 'changes' | 'graph' | 'hooks' | 'harness' | 'prs'
+  tab: 'changes' | 'checkpoints' | 'graph' | 'hooks' | 'harness' | 'prs'
   view: 'list' | 'tree'
   collapsed: string[]
   menu: 'commit' | 'remote' | null
@@ -143,6 +143,7 @@ export type Settings = {
   hooks: HookSettings
   // sc-pane.json's `pullRequests.hosts`, from the user's own file alone (FR-PR-3): a server's name to what runs on it.
   pullHosts: Record<string, OwnHost>
+  checkpoints: CheckpointSettings
 }
 
 // Which sc-pane.json file set a value: the user's own or the repository's.
@@ -158,6 +159,10 @@ export type HookSettings = {
   paths: string[] | null
   pathsFrom: ConfigSource | null
 }
+
+// sc-pane.json's `checkpoints` section (FR-CKP-16): whether each prompt saves one, with the file that said so, and how many
+// of those stay.
+export type CheckpointSettings = { auto: boolean; autoFrom: ConfigSource | null; keep: number }
 
 // The last resolve of the sc-pane.json files: the settings, the problems found in them, the stamps of the files
 // read (re-read only when one changes), and whether the repository holds its own file.
@@ -351,6 +356,51 @@ export type PullView = {
   diff: PullFileDiff | null
 }
 
+// One checkpoint (FR-CKP-2): a commit the pane keeps under a ref of its own, holding the working tree as it was. `id` is the
+// end of that ref; `isNamed` marks one the person saved, which stays until it is deleted; `branch` is null when none was
+// checked out; `leftOut` names the new files too large to save; `at` is in milliseconds.
+export type Checkpoint = {
+  id: string
+  commit: string
+  tree: string
+  name: string
+  isNamed: boolean
+  branch: string | null
+  leftOut: string[]
+  at: number
+}
+
+// The last read of the checkpoints (FR-CKP-7), newest first; `rows` is null until a read succeeds. `changed` holds, by id,
+// how many files differ now, where that was counted; `missing` the branches they name that no longer exist; `note` a part
+// that could not be read. `saveProblem` is why the last automatic save failed. `text` is what the name field holds, and
+// `reading` the label of the read that is running.
+export type CheckpointsState = {
+  root: string | null
+  rows: Checkpoint[] | null
+  changed: Record<string, number>
+  missing: string[]
+  note: string | null
+  saveProblem: string | null
+  text: string
+  reading: string | null
+}
+
+// The checkpoint open in place of the list (FR-CKP-8), and what changed since: from it to `now`, a tree of the files as they
+// were when read. `files` is null while they are read, `filesNote` says why they could not be; `diff` is the one of them
+// whose diff shows in turn (FR-CKP-9).
+export type CheckpointView = {
+  checkpoint: Checkpoint
+  now: string | null
+  files: FileChange[] | null
+  filesNote: string | null
+  diff: Omit<FileDiff, 'side'> | null
+}
+
+// What the pane follows of Claude's turns: the loops running now (the main one is `main`, a subagent its id), the automatic
+// name of the prompt that last saved as it was sent (FR-CKP-4), and the restores Claude has not been told of (FR-CKP-15).
+export type RestoreNote = { name: string; files: string[]; count: number }
+export type TurnsState = { running: string[]; savedFor: string | null; restores: RestoreNote[] }
+
 declare module 'claude-code' {
   interface PluginState {
     'sc-pane': {
@@ -367,6 +417,9 @@ declare module 'claude-code' {
       harnessFile: HarnessFile | null
       pulls: PullsState
       pullView: PullView | null
+      checkpoints: CheckpointsState
+      checkpointView: CheckpointView | null
+      turns: TurnsState
     }
   }
 }

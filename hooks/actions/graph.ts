@@ -1,12 +1,13 @@
-import type { EngineInterface, RenderSurface } from 'claude-code'
+import type { EngineInterface, ProcessRunResult, RenderSurface } from 'claude-code'
 
 import type { FileChange, GraphCommit, Repo } from '../../types'
 import { GRAPH_PAGE } from '../constants'
-import { failure, git, gitOrThrow, isConflict, userEmail } from '../git'
+import { failure, git, gitOrThrow, userEmail } from '../git'
 import { graphArgs } from '../helpers/branches'
 import { parseGraph, parseNameStatus, parseNumstat, withCounts } from '../helpers/parse'
 import { readGraphState, refresh, requireRepo, setGraph, setNotice, storedRepo } from '../store'
 import { createBranch } from './branch'
+import { stoppedOrFailed } from './operation'
 
 export async function refreshGraph($: EngineInterface) {
   const repo = (await storedRepo($)) ?? (await refresh($))
@@ -73,17 +74,19 @@ async function afterGraphAction($: EngineInterface, text: string) {
   await refreshGraph($)
 }
 
+// A cherry-pick or revert that git stopped or refused: its question is answered, so it goes. The words point to the
+// Source Control tab, which shows what is open and Abort (FR-OP-4).
+async function notFinished($: EngineInterface, repo: Repo, result: ProcessRunResult, doing: string): Promise<Error> {
+  await setGraph($, { confirm: null })
+
+  return stoppedOrFailed($, repo, result, doing, true)
+}
+
 export async function cherryPick($: EngineInterface, commit: GraphCommit) {
   const repo = await requireRepo($)
   const merge = commit.parents.length > 1 ? ['-m', '1'] : []
   const picked = await git($, ['cherry-pick', ...merge, commit.hash], { cwd: repo.root })
-  if (picked.exitCode !== 0) {
-    await refresh($)
-    if (isConflict(picked)) {
-      throw new Error(`Cherry-picking ${commit.hash} stopped on conflicts: resolve the files marked !, stage them, then commit.`)
-    }
-    throw new Error(failure(picked))
-  }
+  if (picked.exitCode !== 0) throw await notFinished($, repo, picked, `Cherry-picking ${commit.hash}`)
 
   await afterGraphAction($, `Cherry-picked ${commit.hash} onto ${repo.branch}.`)
 }
@@ -93,11 +96,12 @@ export async function revertCommit($: EngineInterface, commit: GraphCommit) {
   const merge = commit.parents.length > 1 ? ['-m', '1'] : []
   const reverted = await git($, ['revert', '--no-edit', ...merge, commit.hash], { cwd: repo.root })
   if (reverted.exitCode !== 0) {
-    await refresh($)
-    if (isConflict(reverted)) {
-      throw new Error(`Reverting ${commit.hash} stopped on conflicts: resolve the files marked !, stage them, then commit.`)
+    // A revert with nothing to undo leaves nothing open; git answers with a status report.
+    if (/^(nothing to commit|nothing added to commit|no changes added to commit)/m.test(reverted.stdout)) {
+      await setGraph($, { confirm: null })
+      throw new Error(`Reverting ${commit.hash} changes nothing here, so no commit was made.`)
     }
-    throw new Error(failure(reverted))
+    throw await notFinished($, repo, reverted, `Reverting ${commit.hash}`)
   }
 
   await afterGraphAction($, `Reverted ${commit.hash} with a new commit on ${repo.branch}.`)

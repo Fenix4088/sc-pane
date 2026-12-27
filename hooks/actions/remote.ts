@@ -7,6 +7,7 @@ import { prePushLine } from '../helpers/gitHooks'
 import { lastLines, plural } from '../helpers/text'
 import { refresh, requireRepo, setNotice } from '../store'
 import { planHooks, runPlanned } from './gitHooks'
+import { stoppedOrFailed } from './operation'
 
 async function gitLine($: EngineInterface, cwd: string, args: string[]): Promise<string> {
   const result = await git($, args, { cwd })
@@ -59,7 +60,8 @@ export async function pushOnce($: EngineInterface, repo: Repo, noHooks = false):
 }
 
 export async function pullOnce($: EngineInterface, repo: Repo, rebase = false): Promise<string> {
-  const pulled = await gitOrThrow($, rebase ? ['pull', '--rebase'] : ['pull'], { cwd: repo.root, timeoutMs: NETWORK_TIMEOUT })
+  const pulled = await git($, rebase ? ['pull', '--rebase'] : ['pull'], { cwd: repo.root, timeoutMs: NETWORK_TIMEOUT })
+  if (pulled.exitCode !== 0) throw await stoppedOrFailed($, repo, pulled, rebase ? 'Pulling with rebase' : 'Pulling')
 
   return lastLines(pulled.stdout, 1) || (rebase ? 'Pulled and rebased.' : 'Pulled.')
 }

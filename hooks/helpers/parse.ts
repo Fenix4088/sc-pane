@@ -190,7 +190,8 @@ export function parseNameStatus(output: string): FileChange[] {
     }
     const code = status[0] ?? 'M'
     const isMove = code === 'R' || code === 'C'
-    files.push({ code, path: fields[i + (isMove ? 2 : 1)] ?? '' })
+    if (isMove) files.push({ code, path: fields[i + 2] ?? '', from: fields[i + 1] ?? '' })
+    else files.push({ code, path: fields[i + 1] ?? '' })
     i += isMove ? 3 : 2
   }
 

@@ -2,11 +2,10 @@
 // changed files with ‹ and ›, the file's row, which side the diff compares and that side's actions, the status
 // line and any question, then the hunks drawn by the engine's own Code element.
 import type { FileChange, FileDiff } from '../../../types'
-import { plural, printable, shortDir, splitPath } from '../../helpers/text'
-import { codeColor, discardFace, plainOnTerminal, shortcut } from '../../helpers/view'
+import { discardFace, plainOnTerminal } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { BackButton, IconButton } from '../common'
-import { LineCounts } from './Changes'
+import { IconButton } from '../common'
+import { DiffBody, DiffFileLine, DiffSteps } from '../diffParts'
 
 export type DiffActions = {
   back: OnPress
@@ -41,62 +40,14 @@ function sideText(diff: FileDiff, file: FileChange | undefined): string {
 export function DiffView(props: Props) {
   const { Box, Text } = props.kit
   const { kit, diff, file, position, total, actions } = props
-  const { name, dir } = splitPath(diff.path)
   const grey = plainOnTerminal(kit)
   const discard = discardFace(file?.code ?? '')
 
   return (
     <Box flexDirection="column" gap="md">
-      <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <BackButton kit={kit} id="diff-back" onPress={actions.back} />
-        <Box flexDirection="row" gap="xs" alignItems="center">
-          <IconButton
-            kit={kit}
-            id="diff-prev"
-            icon="chevronLeft"
-            name="Previous file"
-            plain={grey}
-            dimColor={position <= 0}
-            hotkey={shortcut(kit, '[')}
-            onPress={actions.prev}
-          />
-          {position >= 0 && (
-            <Text size="footnote" dimColor tabular>
-              {`${position + 1} of ${total}`}
-            </Text>
-          )}
-          <IconButton
-            kit={kit}
-            id="diff-next"
-            icon="chevronRight"
-            name="Next file"
-            glyph="›"
-            plain={grey}
-            dimColor={position < 0 || position >= total - 1}
-            hotkey={shortcut(kit, ']')}
-            onPress={actions.next}
-          />
-        </Box>
-      </Box>
+      <DiffSteps kit={kit} position={position} total={total} back={actions.back} prev={actions.prev} next={actions.next} />
       <Box flexDirection="column" gap="xs">
-        <Box key="diff-file" flexDirection="row" gap="sm" alignItems="center">
-          {file && (
-            <Text size="caption" color={codeColor(file.code)} weight="bold" mono>
-              {file.code}
-            </Text>
-          )}
-          <Box flexShrink={1}>
-            <Text weight="semibold" wrap="truncate-end">
-              {printable(name)}
-            </Text>
-          </Box>
-          <Box flexGrow={1} flexShrink={1}>
-            <Text size="footnote" dimColor wrap="truncate-end">
-              {dir ? printable(shortDir(dir)) : ' '}
-            </Text>
-          </Box>
-          {file && <LineCounts kit={kit} file={file} />}
-        </Box>
+        <DiffFileLine kit={kit} path={diff.path} file={file} />
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
           <Box flexShrink={1}>
             <Text size="footnote" dimColor>
@@ -126,25 +77,6 @@ export function DiffView(props: Props) {
       </Box>
       {props.children}
       <DiffBody kit={kit} diff={diff} />
-    </Box>
-  )
-}
-
-// The hunks, or why there are none: still reading, a binary file, a mode change, conflicts, a failed read.
-function DiffBody(props: { kit: Kit; diff: FileDiff }) {
-  const { Box, Text, Code } = props.kit
-  const { diff } = props
-  if (diff.text === null) return <Text dimColor>Reading the diff…</Text>
-  if (!diff.text) return <Text dimColor>{diff.note ?? 'No line changes to show.'}</Text>
-
-  return (
-    <Box flexDirection="column" gap="sm">
-      <Code source={diff.text} format="diff" path={printable(diff.path)} />
-      {diff.isCut && (
-        <Text size="footnote" dimColor>
-          {`Showing the first ${plural(diff.lines, 'line')}: the rest is too long to draw here.`}
-        </Text>
-      )}
     </Box>
   )
 }

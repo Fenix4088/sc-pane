@@ -14,8 +14,8 @@ import type { ConfigOptions } from './types'
 // `fresh`: the problems not reported before, so each is reported once after its file changes.
 export type LoadedSettings = { settings: Settings; problems: string[]; fresh: string[] }
 
-// Part of the stamps, so settings saved by a version that resolved fewer keys (before `hooks`) are resolved again.
-const SETTINGS_SHAPE = 2
+// Part of the stamps, so settings saved by a version that resolved fewer keys (before `pullHosts`) are resolved again.
+const SETTINGS_SHAPE = 3
 
 // The user's sc-pane.json, in Claude Code's own folder.
 async function userConfigPath($: EngineInterface): Promise<string | null> {
@@ -48,7 +48,7 @@ export async function loadSettings($: EngineInterface, root: string, options: Co
   for (const source of sources) {
     if (!source.path || source.stamp === NO_FILE) continue
     try {
-      const parsed = parseConfig(await $.fs.read(source.path))
+      const parsed = parseConfig(await $.fs.read(source.path), source.source)
       layers.push({ ...parsed.layer, source: source.source })
       problems.push(...parsed.problems.map(problem => `${source.label}: ${problem}`))
     } catch (error) {

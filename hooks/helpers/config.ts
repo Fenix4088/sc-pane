@@ -1,5 +1,5 @@
 // sc-pane.json (FR-CFG-*): checks one file's text and resolves the files over the `/config` options. Pure, no `$`.
-import type { ConfigSource, Effort, HookSettings, Settings } from '../../types'
+import type { ConfigSource, Effort, HookSettings, OwnHost, Settings } from '../../types'
 import { SUBJECT_LIMIT } from '../constants'
 import type { ConfigOptions } from '../types'
 import { RUN_EVENTS } from './gitHooks'
@@ -41,6 +41,7 @@ export type ConfigLayer = {
     ticket?: { fromBranch?: string }
   }
   hooks?: { enabled?: boolean; skip?: string[]; paths?: string[] }
+  pullRequests?: { hosts?: Record<string, OwnHost> }
 }
 
 export type ParsedConfig = { layer: ConfigLayer; problems: string[] }
@@ -134,6 +135,24 @@ function regularExpression(value: unknown, key: string): Checked<string> {
   }
 }
 
+const OWN_HOSTS: readonly OwnHost[] = ['github', 'gitlab']
+const SERVER_NAME = /^[a-z0-9][a-z0-9.-]*$/
+
+// Servers of the person's own and what runs on each, by name in lower case (FR-PR-3).
+function ownHosts(value: unknown, key: string): Checked<Record<string, OwnHost>> {
+  if (!isRecord(value)) return { problem: `${key} must be an object of server names` }
+  const hosts: Record<string, OwnHost> = {}
+  for (const [name, host] of Object.entries(value)) {
+    const server = name.trim().toLowerCase()
+    if (!SERVER_NAME.test(server)) return { problem: `${key} lists ${name}, which is not a server's name` }
+    const checked = oneOf(host, `${key}.${server}`, OWN_HOSTS)
+    if ('problem' in checked) return checked
+    hosts[server] = checked.value
+  }
+
+  return { value: hosts }
+}
+
 type Rule = (value: unknown, key: string) => Checked<unknown>
 
 const GENERATE_RULES: Record<string, Rule> = {
@@ -159,6 +178,8 @@ const HOOKS_RULES: Record<string, Rule> = {
   skip: runEvents,
   paths: (value, key) => textList(value, key, true),
 }
+
+const PULL_REQUESTS_RULES: Record<string, Rule> = { hosts: ownHosts }
 
 // Checks one section against its rules: a key that passes is kept, any other is reported and left out.
 function section(value: unknown, name: string, rules: Record<string, Rule>, problems: string[]): Record<string, unknown> {
@@ -189,7 +210,9 @@ function section(value: unknown, name: string, rules: Record<string, Rule>, prob
 }
 
 // One file's text: the settings that passed, and a problem for each that did not. Invalid JSON keeps nothing.
-export function parseConfig(source: string): ParsedConfig {
+// `from` is the file it came from: the repository's may not set `pullRequests`, since a host's command-line tool can
+// send a token to the server named there (FR-PR-3).
+export function parseConfig(source: string, from: ConfigSource = 'user'): ParsedConfig {
   let value: unknown
   try {
     value = JSON.parse(source)
@@ -205,6 +228,8 @@ export function parseConfig(source: string): ParsedConfig {
     if (key === 'generate') layer.generate = section(item, key, GENERATE_RULES, problems)
     else if (key === 'message') layer.message = section(item, key, MESSAGE_RULES, problems)
     else if (key === 'hooks') layer.hooks = section(item, key, HOOKS_RULES, problems)
+    else if (key === 'pullRequests' && from === 'repo') problems.push(`${key} works in your own sc-pane.json only`)
+    else if (key === 'pullRequests') layer.pullRequests = section(item, key, PULL_REQUESTS_RULES, problems)
     else if (LATER_SECTIONS.includes(key)) problems.push(`${key} is not supported in this version yet`)
     else problems.push(`${key} is not a setting`)
   }
@@ -224,6 +249,7 @@ export const DEFAULT_SETTINGS: Settings = {
   subjectMaxLength: SUBJECT_LIMIT,
   ticketPattern: null,
   hooks: { enabled: true, enabledFrom: null, skip: [], paths: null, pathsFrom: null },
+  pullHosts: {},
 }
 
 // The hooks settings: on unless a file turns them off; each key from the last file that sets it, with that file.
@@ -268,5 +294,6 @@ export function resolveSettings(options: ConfigOptions, layers: readonly ConfigL
     subjectMaxLength: message.subjectMaxLength ?? DEFAULT_SETTINGS.subjectMaxLength,
     ticketPattern: ticket.fromBranch ?? preset?.ticketPattern ?? null,
     hooks: resolveHooks(layers),
+    pullHosts: layers.findLast(layer => layer.source !== 'repo' && layer.pullRequests?.hosts)?.pullRequests?.hosts ?? {},
   }
 }

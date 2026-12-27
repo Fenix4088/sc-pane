@@ -6,6 +6,7 @@ import type { ConfigOptions, Kit } from '../types'
 import { drawGitHooks } from './gitHooks/GitHooksPane'
 import { drawGraph } from './graph/GraphPane'
 import { drawHarness } from './harness/HarnessPane'
+import { drawPullRequests } from './pullRequests/PullRequestsPane'
 import { drawSourceControl } from './sourceControl/SourceControlPane'
 
 export async function drawPane($: EngineInterface, kit: Kit, columns: number, options: ConfigOptions) {
@@ -13,6 +14,7 @@ export async function drawPane($: EngineInterface, kit: Kit, columns: number, op
   if (tab === 'graph') return drawGraph($, kit, columns)
   if (tab === 'hooks') return drawGitHooks($, kit, options)
   if (tab === 'harness') return drawHarness($, kit)
+  if (tab === 'prs') return drawPullRequests($, kit, options)
 
   return drawSourceControl($, kit, options)
 }

@@ -1,6 +1,6 @@
 # sc-pane: Source Control for Claude Code
 
-A Source Control pane for Claude Code, with Graph, Git hooks and Harness tabs, modelled on VS Code's Source Control view and the Git Graph extension. Review and stage changes, write or generate a commit message, commit, push, pull, sync, switch and manage branches, stash, read the commit history as a graph, keep your repository's git hooks running, and see what Claude Code loads for the session, all without leaving your Claude session.
+A Source Control pane for Claude Code, with Graph, Git hooks, Harness and Pull requests tabs, modelled on VS Code's Source Control view and the Git Graph extension. Review and stage changes, write or generate a commit message, commit, push, pull, sync, switch and manage branches, stash, read the commit history as a graph, keep your repository's git hooks running, see what Claude Code loads for the session, and read the repository's open pull requests, all without leaving your Claude session.
 
 It works in the terminal, the Claude desktop app's Code tab and the VS Code extension.
 
@@ -15,12 +15,14 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 - **Graph:** commit history with branch lanes; open a commit under its row to see its message and files, and to branch there, cherry-pick, revert, check it out or copy its hash.
 - **Git hooks:** your repository's pre-commit, commit-msg and pre-push hooks (Husky, lint-staged, a test suite) run when you commit and push from the pane, as they do from a terminal. The **Git hooks** tab lists each hook, what it runs and how its last run went. Turn them off or skip one in `sc-pane.json`, or use **Commit without hooks** and **Push without hooks** for one action.
 - **Harness:** what Claude Code loads for the session, by kind: instructions (CLAUDE.md, rules, auto memory), skills, commands, agents, Claude Code hooks, plugins and MCP servers, each with where it comes from and its token cost. Files on disk that Claude Code doesn't load, such as a skill only in `.agents/skills` or an `AGENTS.md` nothing imports, are marked with the reason. Open a row to view its file in the pane or copy its path, and link a skill from `.agents/skills` into `.claude/skills`. It works outside a git repository too.
+- **Pull requests:** the repository's open pull requests on GitHub, Azure DevOps, GitLab or Bitbucket, grouped by this branch, waiting for your review, yours and the rest. Open one for its description, reviews, checks and changed files, and press a file for its diff, source branch against target branch. Read-only, with a link to the page in your browser. [What it supports on each host](docs/pull-requests.md#what-it-supports).
 - **Commit checks:** if the repository has `@commitlint/cli` installed and no commit-msg hook the pane runs, messages are checked against its rules before committing.
 
 ## Requirements
 
 - Claude Code 2.1.352 or later (terminal), or the Claude desktop app's Code tab. Earlier versions lack parts the pane uses (the Git hooks tab's host check, the diff view's `Code` element).
 - `git` on the PATH.
+- For the **Pull requests** tab only, your host's command-line tool, installed and signed in: see [Connect your account for pull requests](#connect-your-account-for-pull-requests).
 - Node.js only if you want the commitlint check. Your git hooks need whatever their scripts use (Node.js and npm for Husky and lint-staged).
 
 ## Install
@@ -44,6 +46,21 @@ Auto-update is off by default for marketplaces added from GitHub. Turn it on in 
 claude plugin update sc-pane@ypliasov-mods
 ```
 
+## Connect your account for pull requests
+
+The **Pull requests** tab reads your host through its own command-line tool, with the sign-in you give that tool. Install the one for your host and sign in once, in a terminal:
+
+| Host | Install | Sign in |
+|---|---|---|
+| GitHub | [GitHub CLI](https://cli.github.com) | `gh auth login` |
+| GitLab | [GitLab CLI](https://docs.gitlab.com/cli/) | `glab auth login` |
+| Bitbucket Cloud | [Teamwork Graph CLI](https://developer.atlassian.com/cloud/twg-cli/getting-started/installation/) | `twg login`, then `twg setup bitbucket` |
+| Azure DevOps | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), then `az extension add --name azure-devops` | `az login` |
+
+Then open the tab with `/sc-pane-prs`. If you work with several hosts, sign in to each one: the tab picks the tool from each repository's remote.
+
+[docs/pull-requests.md](docs/pull-requests.md) has the steps for each host, what the tab supports on it, and what to do when the tab can't read your pull requests.
+
 ## Usage
 
 In a git repository the Source Control pane opens when the session starts. You can also open it yourself; the **Harness** tab has no command of its own, so open the pane and press the tab:
@@ -53,8 +70,9 @@ In a git repository the Source Control pane opens when the session starts. You c
 | `/sc-pane` | The pane on its Source Control tab |
 | `/sc-pane-graph` | The pane on its Graph tab (also the **Graph** tab at the top of the pane) |
 | `/sc-pane-hooks` | The pane on its Git hooks tab (also the **Git hooks** tab at the top of the pane) |
+| `/sc-pane-prs` | The pane on its Pull requests tab (also the **Pull requests** tab at the top of the pane) |
 
-Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file; in a file the Harness tab shows, `b` back. Enter in the message box commits.
+Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file; in a file the Harness tab shows and in an open pull request, `b` back. Enter in the message box commits.
 
 ## Settings
 
@@ -67,7 +85,7 @@ Change these in `/plugin` → **Installed** → **sc-pane** → **Configure opti
 
 ### Configuration file
 
-A `sc-pane.json` file sets how Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. Its `hooks` section turns the repository's git hooks off, skips one, or names the folders to take them from. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
+A `sc-pane.json` file sets how Generate writes messages: the model and its effort, extra instructions, files kept out of the prompt, a message template or a preset (`conventional`, `jira`, `plain`), the allowed types and scopes, the subject length, and a ticket key taken from the branch name. Its `hooks` section turns the repository's git hooks off, skips one, or names the folders to take them from. Its `pullRequests` section, in your own file only, names your organisation's GitHub Enterprise or GitLab servers. A repository can commit one at `.claude/sc-pane.json` for the team, and you can keep your own at `~/.claude/sc-pane.json`; the repository's file wins where both set a value. **⋯ → Create config file** starts one. Without a file the plugin works as described above.
 
 [docs/configuration.md](docs/configuration.md) lists every setting. Protected branches, branch prefixes and pane preferences are planned.
 
@@ -80,6 +98,7 @@ This plugin runs code on your machine with your permissions. Everything it does 
 - `git`, in the repository of your current session, for every read and every action you press. While a pane is open it re-reads the repository every 5 seconds and after each Claude turn. Git runs with terminal prompts and editors turned off, so it never waits for input. Network operations (fetch, pull, push) talk to your own git remotes with your existing git credentials. Claude Code runs git with your repository's hooks turned off; the plugin runs them itself, as the next item describes.
 - Your repository's git hooks, only when you press a commit or push action: pre-commit and commit-msg for **Commit**, **Commit all**, **Commit and push** and **Amend**, and pre-push for **Push**, **Publish**, **Sync** and **Commit and push**. They come from the folder git uses (`core.hooksPath`, which Husky sets, or `.git/hooks`), or from the folders `hooks.paths` names in sc-pane.json. Each runs as you, in the repository's top folder, for up to 10 minutes, and does whatever its script does: Husky, lint-staged, a linter or a test suite. Folders that a repository's own sc-pane.json names run only after you say yes once. Turn hooks off with `"hooks": { "enabled": false }`. Reading hooks for the **Git hooks** tab runs none of them; on macOS and Linux it runs `sh` once to see which hook files are executable.
 - `mkdir -p .claude/skills` and `ln -s ../../.agents/skills/<name> .claude/skills/<name>` (on Windows `mkdir` and `mklink /D` through `cmd`), only when you press **Link into .claude/skills** on the Harness tab. If the system refuses the link, the pane asks before copying the skill's files instead.
+- `gh`, `az`, `glab` or `twg`, whichever fits the repository's remote, only for the **Pull requests** tab: when you open it, press refresh or open a pull request, and, while the tab is shown, after a push from the pane and after each Claude turn. It runs list and view commands only and changes nothing on the host. The tool uses its own sign-in; the plugin never sees or stores a token. For a pull request's files `git ls-remote` and, for commits you don't have, `git fetch` talk to the remote; the fetch moves no branch. When a remote's SSH address uses a name the tab doesn't know, such as `git@github-work:team/app.git`, `ssh -G` says which server your SSH settings give it; it connects to nothing.
 - `node <repo>/node_modules/@commitlint/cli/cli.js`, only when that file exists in your repository and no commit-msg hook runs, to check a commit message before committing. This runs the commitlint installed in your repository.
 
 **Files it reads**
@@ -104,11 +123,11 @@ Only when you press **Generate**, the plugin sends a request to the Claude model
 
 Diff and untracked content together are capped at 40,000 characters. Files that match `generate.exclude` in sc-pane.json are named but their content is not sent. Do not press **Generate** on changes that hold secrets you would not paste into a Claude conversation.
 
-Nothing else is sent anywhere. The plugin makes no other network requests and collects no telemetry.
+Nothing else is sent to the model. The plugin's only other network traffic is your git remotes and, for the **Pull requests** tab, your host through its own command-line tool. It collects no telemetry, and turns off that of `gh`, `az` and `glab` when it runs them.
 
 ## Not included
 
-There is no diff viewer, line-level staging, merge editor, blame, worktree, clone, tag or remote management, and no way to abort a merge, cherry-pick or revert that stopped on conflicts. Use git or your editor for those.
+There is no side-by-side or editable diff, line-level staging, merge editor, blame, worktree, clone, tag or remote management, and no way to abort a merge, cherry-pick or revert that stopped on conflicts. Use git or your editor for those. Pull requests can be read but not created, reviewed, commented on or merged; **Open in browser** leads to the host. Bitbucket Data Center and Azure DevOps Server are not supported.
 
 ## Contributing
 

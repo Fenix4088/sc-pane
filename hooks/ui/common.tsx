@@ -22,9 +22,9 @@ import {
 import { liveSize, liveSvg, menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
-export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress; showHarness: OnPress }
+export type TabActions = { showChanges: OnPress; showGraph: OnPress; showHooks: OnPress; showHarness: OnPress; showPulls: OnPress }
 
-// The top bar: the four tabs on the left, wrapping onto a second line when they don't fit, and the tab's own
+// The top bar: the five tabs on the left, wrapping onto a second line when they don't fit, and the tab's own
 // buttons on the right, on the first line (FR-PANE-2, FR-PANE-4).
 export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabActions; children?: JSX.Children }) {
   const { Box } = props.kit
@@ -37,6 +37,7 @@ export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabAction
         <Tab kit={props.kit} id="graph" label="Graph" isCurrent={tab === 'graph'} onPress={actions.showGraph} />
         <Tab kit={props.kit} id="hooks" label="Git hooks" isCurrent={tab === 'hooks'} onPress={actions.showHooks} />
         <Tab kit={props.kit} id="harness" label="Harness" isCurrent={tab === 'harness'} onPress={actions.showHarness} />
+        <Tab kit={props.kit} id="prs" label="Pull requests" isCurrent={tab === 'prs'} onPress={actions.showPulls} />
       </Box>
       <Box flexDirection="row" flexShrink={0} gap="xs" alignItems="center">
         {props.children}

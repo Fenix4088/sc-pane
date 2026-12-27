@@ -1,4 +1,4 @@
-import type { ConfigState, GitHooksState, GraphState, HarnessState, PaneUi, Prompt } from '../types'
+import type { ConfigState, GitHooksState, GraphState, HarnessState, PaneUi, Prompt, PullsState } from '../types'
 import type { StashMode } from './types'
 
 export const PANE = 'sc-pane'
@@ -12,6 +12,10 @@ export const NETWORK_TIMEOUT = 120_000
 export const HOOK_TIMEOUT = 600_000
 // The lines of a hook's output the Git hooks tab keeps for its last run (FR-HOOK-7).
 export const HOOK_OUTPUT_LINES = 40
+// A host's command-line tool has this long to answer (NFR-18): it makes a network call or two.
+export const HOST_TIMEOUT = 30_000
+// `ssh` reads its settings and prints them (FR-PR-2), which takes no time unless a setting of the person's own waits.
+export const SSH_SETTINGS_TIMEOUT = 5_000
 export const REFRESH_INTERVAL = 5_000
 export const DIFF_BUDGET = 40_000
 export const UNTRACKED_FILE_BUDGET = 4_000
@@ -331,3 +335,24 @@ export const NOT_LOADED_UNLISTED = "Not loaded: Claude Code didn't list it. Chec
 export const LOADS_NEXT_SESSION = 'Loads next session: Claude Code reads skills when a session starts.'
 export const PLUGIN_PATH_UNKNOWN = "Claude Code doesn't tell the pane where a plugin's files are."
 export const PLUGIN_HOOKS_NOTE = "Hooks that plugins add aren't shown: Claude Code doesn't tell the pane about them."
+
+export const PULLS_START: PullsState = {
+  root: null,
+  remotes: [],
+  remote: null,
+  rows: null,
+  hasMore: false,
+  note: null,
+  setup: null,
+  problem: null,
+  reading: null,
+}
+
+// The open pull requests a list call asks for (FR-PR-4): the most one page of any of the four hosts gives.
+export const PULL_LIMIT = 100
+// The characters of a description the tab keeps, and what of a long one shows before Show all (FR-PR-7).
+export const PULL_BODY_BUDGET = 20_000
+export const PULL_BODY_LINES = 8
+export const PULL_BODY_CHARS = 600
+
+export const PULL_FORK_NOTE = "The source is a fork: its files can't be read here. Open in browser shows them."

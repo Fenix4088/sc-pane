@@ -5,6 +5,7 @@ import type {
   CodeProps,
   ElementConstructor,
   InputProps,
+  LinkProps,
   MarkdownProps,
   SelectProps,
   SvgProps,
@@ -57,7 +58,7 @@ export type LaneCell = { glyph: string; glyphLane: number; joint: string; jointL
 // The elements a component draws with, taken from `$.ui.resolve(e)`. Mobile has no Input or Select,
 // the terminal no Svg, so those are optional and every component has a text fallback. `isDesktop` turns on
 // what only the desktop draws: hover reveals and translucent grounds. Every surface draws `Code`, the diff view's
-// hunks (FR-DIFF-2), and `Markdown`, a file the Harness tab shows (FR-HARN-6).
+// hunks (FR-DIFF-2), `Markdown`, a file the Harness tab shows (FR-HARN-6), and `Link`, which opens a page (FR-PR-7).
 export type Kit = {
   isDesktop: boolean
   Box: ElementConstructor<BoxProps>
@@ -68,6 +69,7 @@ export type Kit = {
   Svg?: ElementConstructor<SvgProps>
   Code: ElementConstructor<CodeProps>
   Markdown: ElementConstructor<MarkdownProps>
+  Link: ElementConstructor<LinkProps>
 }
 
 export type OnPress = (press: UiPressArgument) => void

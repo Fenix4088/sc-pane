@@ -8,6 +8,7 @@ import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } f
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { showHarnessTab } from '../../actions/harness'
+import { refreshPullsIfShown, showPullsTab } from '../../actions/pullRequests'
 import { refreshGraph } from '../../actions/graph'
 import { refreshWithSettings } from '../../actions/panes'
 import { createConfig } from '../../actions/config'
@@ -56,6 +57,7 @@ const HOOK_LABEL: Record<HookAction, string> = {
 }
 
 const HOOK_ACTIONS: readonly string[] = Object.keys(HOOK_LABEL)
+const PUSH_ACTIONS: readonly HookAction[] = ['commit-push', 'push', 'push-no-hooks', 'sync']
 
 // What a pending question is about: the pane keeps one at a time and draws it in one card above the list.
 type Asked =
@@ -163,6 +165,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     },
     showHooks,
     showHarness: () => void showHarnessTab($).catch(error => setNotice($, 'error', errorText(error))),
+    showPulls: () => void showPullsTab($).catch(error => setNotice($, 'error', errorText(error))),
   }
   const isGenerating = busy === GENERATING
   const toast = (
@@ -210,14 +213,19 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
         await setUi($, { confirm: `hooks-trust:${action}`, menu: null, more: null })
       }
     })
+  // A push may open or change a pull request, so the Pull requests tab, if it shows by then, is read again (FR-PR-10).
+  const runAndFollow = async (action: HookAction, label?: string) => {
+    await runHooked(action, label)
+    if (PUSH_ACTIONS.includes(action)) await refreshPullsIfShown($).catch(() => undefined)
+  }
   const hookAct = (action: HookAction, label?: string) => () => {
-    void runHooked(action, label)
+    void runAndFollow(action, label)
   }
   const answerTrust = (isAllowed: boolean, action: HookAction): OnPress => () => {
     void (async () => {
       await setUi($, { confirm: null })
       await answerHookTrust($, isAllowed)
-      await runHooked(action)
+      await runAndFollow(action)
     })().catch(error => setNotice($, 'error', errorText(error)))
   }
 

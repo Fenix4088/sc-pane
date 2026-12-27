@@ -6,16 +6,19 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 
 ## Features
 
-- **Changes:** staged and unstaged files as a list or a folder tree; stage, unstage and discard per file, per folder or all at once. Discarding always asks first. Press a file to see its diff in the pane and step through the changed files.
-- **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, commit and sync, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
+[Everything the pane can do](docs/features.md) lists every button and menu, tab by tab. In short:
+
+- **Changes:** staged and unstaged files as a list or a folder tree; stage and unstage per file, per folder or all at once; discard per file or all at once, always after a question. Press a file to see its diff in the pane and step through the changed files.
+- **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
 - **Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
 - **Sync:** fetch, pull, push, publish a new branch, and a one-click sync that pulls before it pushes. Incoming and outgoing commits are listed.
 - **Branches:** switch to local or remote branches (with search when there are more than 64), create, create from a base, rename, delete and merge.
+- **Abort:** when a merge, cherry-pick, revert or rebase stops, the pane says what is open and what to do next, with a button that takes you back to before it. It works for one started in a terminal or by Claude too, and asks first.
 - **Stash:** stash with or without untracked files or only what is staged, then apply, pop or drop.
 - **Graph:** commit history with branch lanes; open a commit under its row to see its message and files, and to branch there, cherry-pick, revert, check it out or copy its hash.
-- **Git hooks:** your repository's pre-commit, commit-msg and pre-push hooks (Husky, lint-staged, a test suite) run when you commit and push from the pane, as they do from a terminal. The **Git hooks** tab lists each hook, what it runs and how its last run went. Turn them off or skip one in `sc-pane.json`, or use **Commit without hooks** and **Push without hooks** for one action.
-- **Harness:** what Claude Code loads for the session, by kind: instructions (CLAUDE.md, rules, auto memory), skills, commands, agents, Claude Code hooks, plugins and MCP servers, each with where it comes from and its token cost. Files on disk that Claude Code doesn't load, such as a skill only in `.agents/skills` or an `AGENTS.md` nothing imports, are marked with the reason. Open a row to view its file in the pane or copy its path, and link a skill from `.agents/skills` into `.claude/skills`. It works outside a git repository too.
-- **Pull requests:** the repository's open pull requests on GitHub, Azure DevOps, GitLab or Bitbucket, grouped by this branch, waiting for your review, yours and the rest. Open one for its description, reviews, checks and changed files, and press a file for its diff, source branch against target branch. Read-only, with a link to the page in your browser. [What it supports on each host](docs/pull-requests.md#what-it-supports).
+- **Git hooks:** your repository's pre-commit, commit-msg and pre-push hooks (Husky, lint-staged, a test suite) run when you commit and push from the pane, as they do from a terminal. The **Git hooks** tab lists each hook, what it runs and how its last run went. You can turn them off, or skip them for one action.
+- **Harness:** the instructions, skills, commands, agents, hooks, plugins and MCP servers Claude Code loaded for the session, each with where it comes from and its token cost, and the files on disk it did not load, with the reason.
+- **Pull requests:** the repository's open pull requests on GitHub, Azure DevOps, GitLab or Bitbucket, grouped by this branch, waiting for your review, yours and the rest. Open one for its description, reviews, checks and each file's diff. Read-only. [What it supports on each host](docs/pull-requests.md#what-it-supports).
 - **Commit checks:** if the repository has `@commitlint/cli` installed and no commit-msg hook the pane runs, messages are checked against its rules before committing.
 
 ## Requirements
@@ -72,7 +75,7 @@ In a git repository the Source Control pane opens when the session starts. You c
 | `/sc-pane-hooks` | The pane on its Git hooks tab (also the **Git hooks** tab at the top of the pane) |
 | `/sc-pane-prs` | The pane on its Pull requests tab (also the **Pull requests** tab at the top of the pane) |
 
-Keyboard shortcuts in the pane: `r` refresh, `c` commit, `g` generate a message, `s` sync, `f` fetch, `p` publish, `m` the `⋯` menu; with the menu open, `l` pull, `p` push and `f` fetch; in a file's diff, `b` back, `[` and `]` the previous and next file; in a file the Harness tab shows and in an open pull request, `b` back. Enter in the message box commits.
+Enter in the message box commits. The terminal and VS Code have [keyboard shortcuts](docs/features.md#keyboard-shortcuts) for most buttons; on desktop there is one, `c` for commit.
 
 ## Settings
 
@@ -103,6 +106,7 @@ This plugin runs code on your machine with your permissions. Everything it does 
 
 **Files it reads**
 
+- The names of the files in the repository's git folder (`.git`), each time it reads the repository, to see whether a merge, cherry-pick, revert or rebase is open. When one is, it reads the few files that say which: `MERGE_HEAD`, `MERGE_MSG`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, and those in `rebase-merge`, `rebase-apply` and `sequencer`.
 - Untracked files in your repository, when you press **Generate** with nothing staged, so their content can be described.
 - `commitlint.config.*` or `.commitlintrc*` in the repository root, when generating a message.
 - The repository's hook files, `package.json` and lint-staged's config, to show on the **Git hooks** tab what each hook runs, and whether `lefthook.yml` or `.pre-commit-config.yaml` exist. It reads them at session start, after each Claude turn, while the Git hooks tab is shown, and before each commit or push.
@@ -127,7 +131,7 @@ Nothing else is sent to the model. The plugin's only other network traffic is yo
 
 ## Not included
 
-There is no side-by-side or editable diff, line-level staging, merge editor, blame, worktree, clone, tag or remote management, and no way to abort a merge, cherry-pick or revert that stopped on conflicts. Use git or your editor for those. Pull requests can be read but not created, reviewed, commented on or merged; **Open in browser** leads to the host. Bitbucket Data Center and Azure DevOps Server are not supported.
+There is no side-by-side or editable diff, line-level staging, merge editor, blame, worktree, clone, tag or remote management. A rebase, or a series of cherry-picks or reverts, can be aborted from the pane but not continued. Use git or your editor for those. Pull requests can be read but not created, reviewed, commented on or merged; **Open in browser** leads to the host. Bitbucket Data Center and Azure DevOps Server are not supported.
 
 ## Contributing
 

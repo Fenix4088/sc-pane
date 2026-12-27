@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Repo } from '../../types'
-import { failure, git, gitOrThrow, isConflict } from '../git'
+import { failure, git, gitOrThrow } from '../git'
 import { lastLines } from '../helpers/text'
 import { refresh, requireRepo, setNotice, setUi } from '../store'
+import { stoppedOrFailed } from './operation'
 
 // Picker values are `local:<name>` or `remote:<remote>/<name>`; git wants the bare name.
 function refOf(value: string): string {
@@ -64,15 +65,10 @@ export async function mergeBranch($: EngineInterface, value: string) {
   const name = refOf(value)
   const repo = await requireRepo($)
   const merged = await git($, ['merge', '--no-edit', name], { cwd: repo.root })
-  await refresh($)
-  if (merged.exitCode !== 0) {
-    if (isConflict(merged)) {
-      throw new Error(`Merging ${name} stopped on conflicts: resolve the files marked !, stage them, then commit.`)
-    }
-    throw new Error(failure(merged))
-  }
+  if (merged.exitCode !== 0) throw await stoppedOrFailed($, repo, merged, `Merging ${name}`)
 
   await setNotice($, 'ok', lastLines(merged.stdout, 1) || `Merged ${name} into ${repo.branch}.`)
+  await refresh($)
 }
 
 // Values of the branch picker: `local:<name>`, `remote:<remote>/<name>`, or `detached`.

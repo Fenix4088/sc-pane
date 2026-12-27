@@ -4,13 +4,14 @@ import type { Commit, LastCommit, Repo } from '../types'
 import { COMMIT_FORMAT, COMMIT_LIMIT, STASH_FORMAT } from './constants'
 import { failure, git, userEmail } from './git'
 import { parseBranches, parseCommits, parseNumstat, parseStashes, parseStatus, withCounts } from './helpers/parse'
+import { readOperation } from './operation'
 
 // One full read of the repository (FR-READ-*), or null outside a git repository.
 export async function readRepo($: EngineInterface): Promise<Repo | null> {
-  const top = await git($, ['rev-parse', '--show-toplevel'])
+  const top = await git($, ['rev-parse', '--show-toplevel', '--absolute-git-dir'])
   if (top.exitCode !== 0) return null
 
-  const root = top.stdout.trim()
+  const [root = '', gitDir = `${root}/.git`] = top.stdout.trim().split(/\r?\n/)
   const cwd = root
   const status = await git($, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'], { cwd })
   if (status.exitCode !== 0) throw new Error(failure(status))
@@ -58,6 +59,9 @@ export async function readRepo($: EngineInterface): Promise<Repo | null> {
     remote = names.includes('origin') ? 'origin' : (names[0] ?? null)
   }
 
+  // What git has open: a merge, cherry-pick, revert or rebase that stopped (FR-OP-1).
+  const operation = await readOperation($, root, gitDir, lastCommit?.hash ?? null)
+
   const counted = (result: { exitCode: number; stdout: string } | null) =>
     parseNumstat(result && result.exitCode === 0 ? result.stdout : '')
 
@@ -73,6 +77,7 @@ export async function readRepo($: EngineInterface): Promise<Repo | null> {
     defaultBranch,
     lastCommit,
     remote,
+    operation,
   }
 }
 

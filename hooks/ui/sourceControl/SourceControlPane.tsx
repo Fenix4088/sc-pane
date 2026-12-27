@@ -2,7 +2,7 @@
 // sections. Components below it get data and handlers only, never `$` (the validator refuses it in props).
 import type { EngineInterface } from 'claude-code'
 
-import type { FileChange, MoreMenu as MoreGroup, PaneUi, Prompt, Repo, Stash } from '../../../types'
+import type { FileChange, MoreMenu as MoreGroup, Operation, PaneUi, Prompt, Repo, Stash } from '../../../types'
 import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
 import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
@@ -14,12 +14,14 @@ import { refreshWithSettings } from '../../actions/panes'
 import { createConfig } from '../../actions/config'
 import { closeDiff, openDiff } from '../../actions/diff'
 import { generate } from '../../actions/message'
+import { abortOperation } from '../../actions/operation'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
 import { GAP, GENERATING, REPO_CONFIG, SUBJECT_LIMIT } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { diffOrder, type DiffSide } from '../../helpers/diff'
 import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
+import { abortLabel, abortQuestion, operationId } from '../../helpers/operation'
 import { draftOf, errorText, plural, splitPath } from '../../helpers/text'
 import { plainOnTerminal, shortcut } from '../../helpers/view'
 import {
@@ -39,6 +41,7 @@ import { CommitList } from './CommitList'
 import { CommitSection, type CommitActions } from './CommitSection'
 import { DiffView, type DiffActions } from './DiffView'
 import { MoreMenu, type MoreActions } from './MoreMenu'
+import { OperationBlock } from './OperationBlock'
 import { Stashes, type StashActions } from './Stashes'
 
 // The actions that run hooks, by the name the trust question keeps to run the action again once answered
@@ -66,6 +69,7 @@ type Asked =
   | { kind: 'stash'; stash: Stash }
   | { kind: 'undo'; hash: string; subject: string }
   | { kind: 'trust'; action: HookAction; folders: string[] }
+  | { kind: 'abort'; operation: Operation; text: string }
 
 function askedOf(repo: Repo, confirm: string | null, repoFolders: string[]): Asked | null {
   if (confirm?.startsWith('hooks-trust:') && repoFolders.length > 0) {
@@ -76,6 +80,10 @@ function askedOf(repo: Repo, confirm: string | null, repoFolders: string[]): Ask
     return { kind: 'all', count: repo.unstaged.length, untracked: repo.unstaged.filter(file => file.code === 'U').length }
   }
   if (confirm === 'undo' && repo.lastCommit) return { kind: 'undo', hash: repo.lastCommit.hash, subject: repo.lastCommit.subject }
+  // The question goes away by itself when the operation it is about is over.
+  if (repo.operation && confirm === `abort:${operationId(repo.operation)}`) {
+    return { kind: 'abort', operation: repo.operation, text: abortQuestion(repo.operation, repo) }
+  }
   if (confirm?.startsWith('file:')) {
     const file = repo.unstaged.find(one => one.path === confirm.slice('file:'.length))
     return file ? { kind: 'file', file } : null
@@ -88,10 +96,13 @@ function askedOf(repo: Repo, confirm: string | null, repoFolders: string[]): Ask
   return null
 }
 
-// The card's words and its buttons' keys and labels (BR-1, FR-CHG-4, FR-STA-3, FR-COM-5, FR-HOOK-6).
+// The card's words and its buttons' keys and labels (BR-1, FR-CHG-4, FR-STA-3, FR-COM-5, FR-HOOK-6, FR-OP-3).
 function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey: string; label: string; cancelLabel?: string } {
   if (asked.kind === 'trust') {
     return { text: trustQuestion(asked.folders), confirmKey: 'hooks-allow', cancelKey: 'hooks-deny', label: 'Run them', cancelLabel: "Don't run" }
+  }
+  if (asked.kind === 'abort') {
+    return { text: asked.text, confirmKey: 'abort-confirm', cancelKey: 'abort-cancel', label: abortLabel(asked.operation.kind) }
   }
   if (asked.kind === 'all') {
     const text =
@@ -340,6 +351,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   const confirmAsked = (): OnPress => {
     if (!asked) return cancel
     if (asked.kind === 'trust') return answerTrust(true, asked.action)
+    if (asked.kind === 'abort') return act('Aborting…', () => abortOperation($, asked.operation))
     if (asked.kind === 'all') return act('Discarding…', () => discardAll($))
     if (asked.kind === 'file') return act('Discarding…', () => discardFile($, asked.file))
     if (asked.kind === 'stash') return act('Dropping the stash…', () => dropStash($, asked.stash.ref))
@@ -438,6 +450,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           canPushWithoutHooks={hooks.push}
           actions={branch}
         />
+        {repo.operation && <OperationBlock kit={kit} repo={repo} onAbort={ask(`abort:${operationId(repo.operation)}`)} />}
         <CommitSection
           kit={kit}
           repo={repo}

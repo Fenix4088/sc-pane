@@ -37,6 +37,19 @@ export type Repo = {
   // The remote Publish pushes to (origin, else the first), read only while the branch has no upstream; may be
   // missing from a value saved by an earlier version.
   remote?: string | null
+  // The operation git has open (FR-OP-1), or null; may be missing from a value saved by an earlier version.
+  operation?: Operation | null
+}
+
+// A merge, cherry-pick, revert or rebase that git started and has not finished. `name` is the branch merged or rebased,
+// or the short hash of the commit picked or reverted; null when git does not say. `step` is how far a rebase got.
+// `series` marks several commits picked or reverted at once: `rewinds` when an abort goes back to before the first,
+// `stays` when the person committed meanwhile and git would undo nothing.
+export type Operation = {
+  kind: 'merge' | 'cherry-pick' | 'revert' | 'rebase'
+  name: string | null
+  step: { at: number; of: number } | null
+  series: 'rewinds' | 'stays' | null
 }
 
 // The message box's text: `subject` is its first line, `body` everything from the first line break on, that

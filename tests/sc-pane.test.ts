@@ -8,6 +8,18 @@ import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/dif
 import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, prePushLine } from '../hooks/helpers/gitHooks'
 import { buildHarness, fileBody, formatTokens, frontmatterOf, harnessSummary, hooksFromSettings, type HarnessInput } from '../hooks/helpers/harness'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
+import {
+  abortedText,
+  abortQuestion,
+  mergedName,
+  operationLine,
+  rebasedBranch,
+  refusedAbort,
+  seriesKind,
+  shortHash,
+  stepOf,
+  stopText,
+} from '../hooks/helpers/operation'
 import { parseGraph } from '../hooks/helpers/parse'
 import { detailCalls, listCalls, pullRefs, pullRemotes, refusedTokenIn, setupProblem, setupWords, sshNicknames, sshServerIn } from '../hooks/helpers/pullHosts'
 import {
@@ -39,7 +51,7 @@ import {
 import { draftOf, messageText, middleCut, shortAge, shortDir, shortSubject, wrapText } from '../hooks/helpers/text'
 import { fileTree } from '../hooks/helpers/tree'
 import { liveSvg } from '../hooks/helpers/view'
-import type { PullHost, PullRemote, PullRequest } from '../types'
+import type { Operation, PullHost, PullRemote, PullRequest } from '../types'
 
 const PANE = {
   plugin: 'sc-pane',
@@ -3558,6 +3570,395 @@ test('BR-5 NFR-1 FR-PR-4 a hundred pull requests, many remotes and long names ar
     expect(await ui.find({ text: "…and 30 more: step through them with › in a file's diff." })).toBeDefined()
     await ui.press({ key: 'pull-back' })
     await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+// An operation git left open (FR-OP-*): the files it keeps in its folder, by the state they mark.
+const GIT_DIR = 'C:/repo/.git'
+const CONFLICTED = 'u UU N... 100644 100644 100644 100644 aaa bbb ccc src/Button.tsx'
+const MERGING = { [`${GIT_DIR}/MERGE_HEAD`]: 'ddd4444ddd4444\n', [`${GIT_DIR}/MERGE_MSG`]: "Merge branch 'main' into feature/scm\n" }
+const PICKING = { [`${GIT_DIR}/CHERRY_PICK_HEAD`]: '3f2a9c1d77\n' }
+const REVERTING = { [`${GIT_DIR}/REVERT_HEAD`]: '3f2a9c1d77\n' }
+const REBASING = {
+  [`${GIT_DIR}/rebase-merge/head-name`]: 'refs/heads/feature/scm\n',
+  [`${GIT_DIR}/rebase-merge/msgnum`]: '2\n',
+  [`${GIT_DIR}/rebase-merge/end`]: '5\n',
+}
+
+// Puts git's folder in one state: the files of the state before go, the given ones come (`files` is live).
+function setGitDir(files: Record<string, string>, next: Record<string, string>) {
+  for (const path of Object.keys(files)) if (path.startsWith(GIT_DIR)) delete files[path]
+  Object.assign(files, next)
+}
+
+const operationOf = (kind: Operation['kind'], change: Partial<Operation> = {}): Operation => ({ kind, name: 'main', step: null, series: null, ...change })
+
+test('FR-OP-1 names, hashes, steps and series are read from what git writes', () => {
+  expect(mergedName("Merge branch 'main' into feature/scm\n\n# Conflicts:\n#\ta.txt\n")).toBe('main')
+  expect(mergedName("Merge remote-tracking branch 'origin/release/2.3'")).toBe('origin/release/2.3')
+  expect(mergedName("Merge branch 'main' of github.com:acme/app into main")).toBe('main')
+  expect(mergedName("Merge tag 'v1.0'")).toBe('v1.0')
+  expect(mergedName('A message of my own')).toBe(null)
+  expect(mergedName('')).toBe(null)
+
+  expect(shortHash('3f2a9c1d77aa\n')).toBe('3f2a9c1')
+  expect(shortHash('ref: refs/heads/main')).toBe(null)
+  expect(rebasedBranch('refs/heads/feature/scm\n')).toBe('feature/scm')
+  expect(rebasedBranch('detached HEAD\n')).toBe(null)
+  // NFR-2: a control character would blank the pane.
+  expect(rebasedBranch('refs/heads/a\u0007b')).toBe('a b')
+  expect(stepOf('2\n', '5\n')).toEqual({ at: 2, of: 5 })
+  expect(stepOf('', '')).toBe(null)
+  expect([seriesKind('pick 0697d02 c2\npick 9f0a51d c3\n'), seriesKind('revert 0697d02 c2\n'), seriesKind('')]).toEqual(['cherry-pick', 'revert', null])
+})
+
+test('FR-OP-2 FR-OP-3 the block says what to do next and the question what is lost, for each state', () => {
+  const file = { path: 'a.ts', code: 'M' }
+  const clean = { staged: [], unstaged: [], conflicts: 0 }
+  const ready = { staged: [file], unstaged: [], conflicts: 0 }
+  const loose = { staged: [], unstaged: [file], conflicts: 0 }
+  const stopped = { staged: [file], unstaged: [{ path: 'b.ts', code: '!' }], conflicts: 1 }
+  const titles = (operation: Operation) => [stopped, ready, loose, clean].map(repo => operationLine(operation, repo).title)
+
+  expect(titles(operationOf('merge'))).toEqual([
+    'Merging main: 1 file with conflicts',
+    'Merging main: ready to commit',
+    'Merging main: nothing staged',
+    'Merging main: nothing to commit',
+  ])
+  // A merge with nothing changed still has a commit to make, which the pane cannot; a pick has none.
+  expect(operationLine(operationOf('merge'), clean).command).toBe('git commit')
+  expect(operationLine(operationOf('cherry-pick'), clean)).toEqual({
+    title: 'Cherry-picking main: nothing to commit',
+    hint: 'It changes nothing here. Abort to close it.',
+    command: null,
+    after: null,
+  })
+  expect(operationLine(operationOf('rebase', { step: { at: 2, of: 5 } }), stopped)).toEqual({
+    title: 'Rebasing main, step 2 of 5: 1 file with conflicts',
+    hint: 'Resolve and stage the files, then run this in a terminal:',
+    command: 'git rebase --continue',
+    after: 'Abort goes back to before the rebase.',
+  })
+  expect(operationLine(operationOf('rebase', { name: null }), clean).title).toBe('Rebasing: ready to continue')
+
+  // Committed in the middle of a series: git would undo nothing, so neither the block nor the question says it would.
+  const stays = operationOf('revert', { name: null, series: 'stays' })
+  expect(operationLine(stays, clean)).toEqual({
+    title: 'Reverting a series of commits: ready to continue',
+    hint: 'Run this in a terminal:',
+    command: 'git revert --continue',
+    after: 'Abort closes the series and keeps the commits already made.',
+  })
+  expect(abortQuestion(stays, ready)).toBe('Abort the revert? The commits already made stay, and so do your changes. The rest of the series is dropped.')
+  expect(abortedText(stays, 0)).toBe('Closed the revert series. The commits already made stay.')
+
+  expect(abortQuestion(operationOf('merge'), ready)).toBe(
+    'Abort the merge of main? Your conflict fixes and everything staged since are lost, and new files you staged are deleted. This cannot be undone.',
+  )
+  expect(abortQuestion(operationOf('merge'), loose)).toBe('Abort the merge of main? Nothing is staged, so your changes stay.')
+  expect(abortQuestion(operationOf('cherry-pick'), clean)).toBe('Abort the cherry-pick of main? There are no changes to lose.')
+  expect(abortQuestion(operationOf('cherry-pick', { series: 'rewinds' }), clean)).toMatch(/Commits already made in this series are undone too\. This cannot be undone\.$/)
+  expect(abortQuestion(operationOf('rebase'), clean)).toMatch(/^Abort the rebase of main\? The branch goes back to where it was\./)
+
+  expect(abortedText(operationOf('merge'), 0)).toBe('Aborted the merge of main.')
+  expect(abortedText(operationOf('merge'), 1)).toBe('Aborted the merge of main. 1 file that was not staged is as it was.')
+  expect(abortedText(operationOf('merge'), 2)).toBe('Aborted the merge of main. 2 files that were not staged are as they were.')
+  expect(refusedAbort("error: Entry 'src/my file.ts' not uptodate. Cannot merge.\nfatal: Could not reset index file to revision 'HEAD'.")).toBe(
+    "Git can't abort yet: src/my file.ts was staged, then changed again. Unstage it to keep your version, or stage it again to let Abort discard it.",
+  )
+  expect(refusedAbort('fatal: something else')).toBe('fatal: something else')
+
+  // Only conflicts and an empty commit have words of the pane's own; for anything else git's say why.
+  expect(stopText('Merging main', { ...stopped, operation: operationOf('merge') }, false)).toBe('Merging main stopped on conflicts.')
+  expect(stopText('Cherry-picking 3f2a9c1', { ...clean, operation: operationOf('cherry-pick') }, true)).toBe(
+    'Cherry-picking 3f2a9c1 changes nothing here. Abort it on the Source Control tab.',
+  )
+  expect(stopText('Cherry-picking 3f2a9c1', { ...ready, operation: operationOf('cherry-pick') }, true)).toBe(null)
+  expect(stopText('Merging main', { ...clean, operation: null }, false)).toBe(null)
+})
+
+test('FR-OP-1 FR-OP-2 the block shows each operation while git has it open, and git am is not one', async ($, on) => {
+  const files: Record<string, string> = {}
+  configFiles(on, files)
+  const calls: Call[] = []
+  on('process.run', fakeGit(calls, () => status('+0 -0', [CONFLICTED])))
+
+  const states: [Record<string, string>, string | null, string | null][] = [
+    [MERGING, '● Merging main: 1 file with conflicts', 'Abort merge'],
+    [PICKING, '● Cherry-picking 3f2a9c1: 1 file with conflicts', 'Abort cherry-pick'],
+    [REVERTING, '● Reverting 3f2a9c1: 1 file with conflicts', 'Abort revert'],
+    [REBASING, '● Rebasing feature/scm, step 2 of 5: 1 file with conflicts', 'Abort rebase'],
+    // A rebase that stops on a merge commit of its own has both; aborting the merge alone would leave the rebase.
+    [{ ...MERGING, ...REBASING }, '● Rebasing feature/scm, step 2 of 5: 1 file with conflicts', 'Abort rebase'],
+    [
+      { [`${GIT_DIR}/rebase-apply/head-name`]: 'refs/heads/dev\n', [`${GIT_DIR}/rebase-apply/next`]: '1\n', [`${GIT_DIR}/rebase-apply/last`]: '3\n' },
+      '● Rebasing dev, step 1 of 3: 1 file with conflicts',
+      'Abort rebase',
+    ],
+    [{ [`${GIT_DIR}/rebase-apply/applying`]: '', [`${GIT_DIR}/rebase-apply/next`]: '1\n' }, null, null],
+    [{ ...MERGING, [`${GIT_DIR}/MERGE_MSG`]: 'My own words\n' }, '● Merging ddd4444: 1 file with conflicts', 'Abort merge'],
+    [{}, null, null],
+  ]
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    for (const [marks, title, label] of states) {
+      setGitDir(files, marks)
+      await ui.press({ key: 'refresh' })
+      const tree = await ui.drawn()
+      const drawn = JSON.stringify(tree)
+      expect([title, drawn.includes('"key":"operation"')]).toEqual([title, title !== null])
+      if (!title || !label) continue
+
+      expect(await ui.find({ text: title })).toBeDefined()
+      expect(faceOf(tree, 'operation-abort')).toEqual(
+        surface === 'desktop' ? { label, icons: ['undo2'] } : { label: `↺ ${label}`, icons: [] },
+      )
+      // Between the branch area and the message box.
+      expect(drawn.indexOf('"key":"operation"')).toBeGreaterThan(drawn.indexOf('"key":"branch"'))
+      expect(drawn.indexOf('"key":"operation"')).toBeLessThan(drawn.indexOf('"key":"message"'))
+    }
+    // Reading never aborts anything.
+    expect(calls.some(call => call.argv.includes('--abort'))).toBe(false)
+    await ui.unmount()
+  }
+})
+
+test('FR-OP-1 a linked working tree and the reftable format keep the state elsewhere', async ($, on) => {
+  const worktree = 'C:/main/.git/worktrees/repo'
+  const files: Record<string, string> = { [`${worktree}/MERGE_HEAD`]: 'ddd4444ddd\n', [`${worktree}/MERGE_MSG`]: "Merge branch 'dev'\n" }
+  configFiles(on, files)
+  const calls: Call[] = []
+  let gitDir = worktree
+  on('process.run', async (_$, e) => {
+    if (e.argv[2] === '--show-toplevel') return ok(`C:/repo\n${gitDir}\n`)
+    if (e.argv.includes('--verify')) {
+      calls.push({ argv: e.argv })
+      return e.argv.at(-1) === 'REVERT_HEAD' ? ok('3f2a9c1d77\n') : fail('')
+    }
+
+    return fakeGit(calls, () => status('+0 -0', []))(_$, e)
+  })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ text: '● Merging dev: nothing to commit' })).toBeDefined()
+  expect(calls.some(call => call.argv.includes('--verify'))).toBe(false)
+
+  gitDir = GIT_DIR
+  setGitDir(files, { [`${GIT_DIR}/reftable/tables.list`]: '' })
+  await ui.press({ key: 'refresh' })
+  expect(await ui.find({ text: '● Reverting 3f2a9c1: nothing to commit' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('FR-OP-3 Abort asks first, runs once confirmed, and says what git left alone', async ($, on) => {
+  const files: Record<string, string> = {}
+  configFiles(on, files)
+  const calls: Call[] = []
+  let entries: string[] = []
+  let refusal: string | null = null
+  on('process.run', async (_$, e) => {
+    if (e.argv[2] !== '--abort') return fakeGit(calls, () => status('+0 -0', entries))(_$, e)
+    calls.push({ argv: e.argv })
+    if (refusal) return fail(refusal)
+    setGitDir(files, {})
+    entries = ['1 .M N... 100644 100644 100644 aaa bbb README.md']
+
+    return ok()
+  })
+
+  for (const surface of SURFACES) {
+    for (const [marks, command] of [
+      [MERGING, 'merge'],
+      [PICKING, 'cherry-pick'],
+      [REVERTING, 'revert'],
+      [REBASING, 'rebase'],
+    ] as const) {
+      calls.length = 0
+      entries = [CONFLICTED]
+      setGitDir(files, marks)
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'refresh' })
+
+      await ui.press({ key: 'operation-abort' })
+      expect(await ui.find({ text: new RegExp(`^Abort the ${command} of .*This cannot be undone\\.$`) })).toBeDefined()
+      expect((await ui.find({ key: 'abort-confirm' }))?.text).toBe(`Abort ${command}`)
+      await ui.press({ key: 'abort-cancel' })
+      expect(await ui.find({ key: 'abort-confirm' })).toBeUndefined()
+      expect(ran(calls, command)).toEqual([])
+
+      await ui.press({ key: 'operation-abort' })
+      await ui.press({ key: 'abort-confirm' })
+      expect(ran(calls, command)).toEqual([['--abort']])
+      expect(await ui.find({ key: 'operation' })).toBeUndefined()
+      expect(await ui.find({ text: /^Aborted the .* 1 file that was not staged is as it was\.$/ })).toBeDefined()
+      await ui.unmount()
+    }
+
+    // Over in a terminal while the question was open: it says so and runs nothing.
+    calls.length = 0
+    entries = [CONFLICTED]
+    setGitDir(files, MERGING)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'operation-abort' })
+    setGitDir(files, {})
+    await ui.press({ key: 'abort-confirm' })
+    expect(await ui.find({ text: 'The merge is already over: there is nothing to abort.' })).toBeDefined()
+    expect(ran(calls, 'merge')).toEqual([])
+
+    // Another merge open by then: nothing is aborted; read before the press, the question goes away by itself.
+    setGitDir(files, MERGING)
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'operation-abort' })
+    setGitDir(files, { ...MERGING, [`${GIT_DIR}/MERGE_MSG`]: "Merge branch 'dev'\n" })
+    await ui.press({ key: 'abort-confirm' })
+    expect(await ui.find({ text: /^Git has another merge open now, so nothing was aborted/ })).toBeDefined()
+    expect(ran(calls, 'merge')).toEqual([])
+
+    // git's refusal names the file and the two ways on, and the operation stays open.
+    refusal = "error: Entry 'src/Button.tsx' not uptodate. Cannot merge.\nfatal: Could not reset index file to revision 'HEAD'."
+    await ui.press({ key: 'operation-abort' })
+    await ui.press({ key: 'abort-confirm' })
+    expect(await ui.find({ text: /^Git can't abort yet: src\/Button\.tsx was staged, then changed again/ })).toBeDefined()
+    expect(await ui.find({ key: 'operation-abort' })).toBeDefined()
+    refusal = null
+    await ui.unmount()
+  }
+})
+
+test('FR-OP-4 a merge or pull that stops shows the block at once, with a short status line', async ($, on) => {
+  const files: Record<string, string> = {}
+  configFiles(on, files)
+  const calls: Call[] = []
+  let entries: string[] = []
+  // git names the conflict on its output alone; its error output holds what the fetch said.
+  const conflict = { value: { exitCode: 1, stdout: 'CONFLICT (content): Merge conflict in src/Button.tsx\n', stderr: 'From example.com:me/app\n', isStdoutTruncated: false, isStderrTruncated: false } }
+  let answer: { value: ProcessRunResult } = conflict
+  on('process.run', async (_$, e) => {
+    const [, command, first] = e.argv
+    if (command !== 'pull' && !(command === 'merge' && first === '--no-edit')) return fakeGit(calls, () => status('+2 -3', entries))(_$, e)
+    calls.push({ argv: e.argv })
+    if (answer === conflict) {
+      entries = [CONFLICTED]
+      setGitDir(files, first === '--rebase' ? REBASING : MERGING)
+    }
+
+    return answer
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const start = async () => {
+      entries = []
+      answer = conflict
+      setGitDir(files, {})
+      await ui.press({ key: 'refresh' })
+      expect(await ui.find({ key: 'operation' })).toBeUndefined()
+    }
+
+    await start()
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-merge' })
+    await ui.press({ key: 'prompt-go' })
+    expect(await ui.find({ text: 'Merging main stopped on conflicts.' })).toBeDefined()
+    expect(await ui.find({ text: '● Merging main: 1 file with conflicts' })).toBeDefined()
+
+    await start()
+    await ui.press({ key: 'more' })
+    await ui.press({ key: 'menu-pull' })
+    expect(await ui.find({ text: 'Pulling stopped on conflicts.' })).toBeDefined()
+    expect(await ui.find({ key: 'operation' })).toBeDefined()
+
+    await start()
+    calls.length = 0
+    await ui.press({ key: 'sync' })
+    expect(await ui.find({ text: 'Pulling stopped on conflicts.' })).toBeDefined()
+    expect(await ui.find({ key: 'operation' })).toBeDefined()
+    expect(ran(calls, 'push')).toEqual([])
+
+    await start()
+    await ui.press({ key: 'more' })
+    await ui.press({ key: 'remote-pull-rebase' })
+    expect(await ui.find({ text: 'Pulling with rebase stopped on conflicts.' })).toBeDefined()
+    expect(await ui.find({ text: /^● Rebasing feature\/scm, step 2 of 5/ })).toBeDefined()
+
+    // A pull git refuses opens nothing, and its own words show.
+    await start()
+    answer = fail('fatal: could not read from remote repository.')
+    await ui.press({ key: 'more' })
+    await ui.press({ key: 'menu-pull' })
+    expect(await ui.find({ text: 'fatal: could not read from remote repository.' })).toBeDefined()
+    expect(await ui.find({ key: 'operation' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('FR-OP-4 FR-GR-9 on Graph a pick or revert that stops points to Source Control and puts its question away', async ($, on) => {
+  const files: Record<string, string> = {}
+  configFiles(on, files)
+  const calls: Call[] = []
+  let entries: string[] = []
+  let hasConflict = true
+  on('process.run', async (_$, e) => {
+    const [, command] = e.argv
+    if (command === 'log' && e.argv.includes('--graph')) return ok(GRAPH)
+    if (command !== 'cherry-pick' && command !== 'revert') return fakeGit(calls, () => status('+0 -0', entries))(_$, e)
+    // A pick with nothing to commit stays open; a revert with nothing to commit does not.
+    entries = hasConflict ? [CONFLICTED] : []
+    setGitDir(files, hasConflict || command === 'cherry-pick' ? (command === 'revert' ? REVERTING : PICKING) : {})
+    const stdout = hasConflict ? 'CONFLICT (content): Merge conflict in src/Button.tsx\n' : 'On branch feature/scm\nnothing to commit, working tree clean\n'
+
+    return { value: { exitCode: 1, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-graph' })
+    await ui.press({ key: 'commit:ddd4444' })
+    for (const [key, isStopped, text] of [
+      ['graph-cherry-pick', true, 'Cherry-picking ddd4444 stopped on conflicts. Resolve them or abort on the Source Control tab.'],
+      ['graph-revert', true, 'Reverting ddd4444 stopped on conflicts. Resolve them or abort on the Source Control tab.'],
+      ['graph-cherry-pick', false, 'Cherry-picking ddd4444 changes nothing here. Abort it on the Source Control tab.'],
+      ['graph-revert', false, 'Reverting ddd4444 changes nothing here, so no commit was made.'],
+    ] as const) {
+      hasConflict = isStopped
+      entries = []
+      setGitDir(files, {})
+      await ui.press({ key: 'graph-refresh' })
+      await ui.press({ key })
+      await ui.press({ key: 'graph-confirm' })
+      expect([text, (await ui.find({ text })) !== undefined]).toEqual([text, true])
+      expect(await ui.find({ key: 'graph-confirm' })).toBeUndefined()
+    }
+    await ui.press({ key: 'commit:ddd4444' })
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('FR-OP-5 FR-CHG-3 Unstage all keeps an open operation open, and the marks of files with conflicts', async ($, on) => {
+  const files: Record<string, string> = {}
+  configFiles(on, files)
+  const calls: Call[] = []
+  const staged = '1 A. N... 000000 100644 100644 000 bbb src/new.ts'
+  on('process.run', fakeGit(calls, () => status('+0 -0', [staged, CONFLICTED])))
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    calls.length = 0
+    setGitDir(files, MERGING)
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'unstage-all' })
+    expect(ran(calls, 'reset')).toEqual([['-q', '--', '.', ':(exclude,literal)src/Button.tsx']])
+
+    calls.length = 0
+    setGitDir(files, {})
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'unstage-all' })
+    expect(ran(calls, 'reset')).toEqual([['-q']])
     await ui.unmount()
   }
 })

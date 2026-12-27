@@ -50,7 +50,7 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | [`sparkles`](https://lucide.dev/icons/sparkles) | Written by Claude | ✦ | Generate |
 | [`plus`](https://lucide.dev/icons/plus) | Stage | + | File row, folder row, Stage all, the diff view's Stage |
 | [`minus`](https://lucide.dev/icons/minus) | Unstage | − | File row, folder row, Unstage all, the diff view's Unstage |
-| [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes | ↺ | File row, Discard all, the diff view's Discard |
+| [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes; abort an operation | ↺ | File row, Discard all, the diff view's Discard, Abort (FR-OP-2) |
 | [`trash-2`](https://lucide.dev/icons/trash-2) | Delete the file | ↺ | An untracked file's row and the diff view's Delete, since both delete it |
 | [`chevron-down`](https://lucide.dev/icons/chevron-down) | Open, or opens a menu | ▾ | Commit menu; an open folder; a hook's open output |
 | [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Pull requests) |

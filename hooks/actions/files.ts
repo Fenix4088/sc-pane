@@ -40,8 +40,13 @@ export async function stageAll($: EngineInterface) {
   await gitAction($, ['add', '-A'])
 }
 
+// While git has an operation open, a bare `git reset` would close it without a word and leave nothing to abort. Given
+// paths it does not (FR-OP-5); files with conflicts keep their mark.
 export async function unstageAll($: EngineInterface) {
-  await gitAction($, ['reset', '-q'])
+  const repo = await storedRepo($)
+  const conflicts = repo?.unstaged.filter(file => file.code === '!').map(file => `:(exclude,literal)${file.path}`) ?? []
+
+  await gitAction($, repo?.operation ? ['reset', '-q', '--', '.', ...conflicts] : ['reset', '-q'])
 }
 
 // Discarding cannot be undone: the pane only calls these after the person confirmed in the row.

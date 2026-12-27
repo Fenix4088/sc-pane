@@ -16,9 +16,12 @@ import type {
   Notice,
   PaneUi,
   Prompt,
+  PullFileDiff,
+  PullsState,
+  PullView,
   Repo,
 } from '../types'
-import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, HARNESS_START, PANE_UI_START, TRUST_KEY } from './constants'
+import { CONFIG_START, GIT_HOOKS_START, GRAPH_START, HARNESS_START, PANE_UI_START, PULLS_START, TRUST_KEY } from './constants'
 import { DEFAULT_SETTINGS } from './helpers/config'
 import { errorText } from './helpers/text'
 import { isCurrentRepo, readRepo } from './repo'
@@ -34,6 +37,8 @@ const configState = atom({ plugin: 'sc-pane', key: 'config' } as const, CONFIG_S
 const gitHooksState = atom({ plugin: 'sc-pane', key: 'gitHooks' } as const, GIT_HOOKS_START)
 const harnessState = atom({ plugin: 'sc-pane', key: 'harness' } as const, HARNESS_START)
 const harnessFileState = atom({ plugin: 'sc-pane', key: 'harnessFile' } as const, null)
+const pullsState = atom({ plugin: 'sc-pane', key: 'pulls' } as const, PULLS_START)
+const pullViewState = atom({ plugin: 'sc-pane', key: 'pullView' } as const, null)
 
 // `stored` is whatever was saved, `repo` the same only when it has the current shape.
 export type PaneView = {
@@ -79,7 +84,7 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
 export async function readConfigState($: EngineInterface): Promise<ConfigState> {
   const saved: Partial<ConfigState> | null = await read($, configState)
   const config = { ...CONFIG_START, ...saved }
-  // Settings saved by an earlier version may lack the newer keys (`hooks`).
+  // Settings saved by an earlier version may lack the newer keys (`hooks`, `pullHosts`).
   const settings = config.settings
     ? { ...DEFAULT_SETTINGS, ...config.settings, hooks: { ...DEFAULT_SETTINGS.hooks, ...config.settings.hooks } }
     : null
@@ -143,8 +148,9 @@ export async function setBusy($: EngineInterface, label: string) {
   if ((await read($, busyState)) !== null) await update($, busyState, () => label)
 }
 
-export async function clearNotice($: EngineInterface) {
-  await update($, noticeState, () => null)
+// `start` clears the line only when it begins with those words, once what it says no longer holds.
+export async function clearNotice($: EngineInterface, start = '') {
+  await update($, noticeState, notice => (notice && !notice.text.startsWith(start) ? notice : null))
 }
 
 // Which tab the pane shows; read while drawing, it subscribes the pane to tab changes.
@@ -343,6 +349,86 @@ export async function editHarnessFile($: EngineInterface, id: string, change: Pa
   if (JSON.stringify(next) !== JSON.stringify(shown)) {
     await update($, harnessFileState, file => (file && file.id === id ? next : file))
   }
+}
+
+// Everything the Pull requests tab draws from, in one read (FR-PR-*).
+export type PullsView = {
+  stored: Repo | null
+  repo: Repo | null
+  busy: string | null
+  notice: Notice | null
+  ui: PaneUi
+  pulls: PullsState
+  view: PullView | null
+}
+
+export async function readPullsView($: EngineInterface): Promise<PullsView> {
+  const stored = await read($, repoState)
+  const busy = await read($, busyState)
+  const notice = await read($, noticeState)
+  const saved: Partial<PaneUi> = await read($, uiState)
+  const pulls = await readPullsState($)
+  const view = await readPullView($)
+
+  return { stored, repo: isCurrentRepo(stored) ? stored : null, busy, notice, ui: { ...PANE_UI_START, ...saved }, pulls, view }
+}
+
+// The last read of the pull requests; a value saved by an earlier version is merged over the defaults.
+export async function readPullsState($: EngineInterface): Promise<PullsState> {
+  const saved: Partial<PullsState> | null = await read($, pullsState)
+
+  return { ...PULLS_START, ...saved }
+}
+
+// Changes the list's state, and only when the change is new.
+export async function editPulls($: EngineInterface, change: Partial<PullsState>) {
+  const current = await readPullsState($)
+  if (JSON.stringify({ ...current, ...change }) !== JSON.stringify(current)) {
+    await update($, pullsState, state => ({ ...PULLS_START, ...state, ...change }))
+  }
+}
+
+// The open pull request (FR-PR-7), or null for the list. A value without the fields this version reads counts as none.
+export async function readPullView($: EngineInterface): Promise<PullView | null> {
+  const saved: Partial<PullView> | null = await read($, pullViewState)
+  if (!saved || typeof saved.remote !== 'string' || typeof saved.pull?.id !== 'number') return null
+
+  return {
+    body: null,
+    isWhole: false,
+    review: null,
+    checks: null,
+    detailsNote: null,
+    base: null,
+    head: null,
+    files: null,
+    filesNote: null,
+    diff: null,
+    ...saved,
+    remote: saved.remote,
+    pull: saved.pull,
+  }
+}
+
+export async function setPullView($: EngineInterface, next: PullView | null) {
+  await update($, pullViewState, () => next)
+}
+
+// Changes the open pull request only while `opened` is still the one open when the write lands, and only when the
+// change is new, so a read that finishes after the person went back or opened another is dropped (FR-PR-10).
+export async function editPullView($: EngineInterface, opened: PullView, change: Partial<PullView>) {
+  const isSame = (view: PullView | null) => view?.remote === opened.remote && view.pull.id === opened.pull.id
+  const shown = await readPullView($)
+  if (!shown || !isSame(shown)) return
+  if (JSON.stringify({ ...shown, ...change }) !== JSON.stringify(shown)) {
+    await update($, pullViewState, view => (view && isSame(view) ? { ...view, ...change } : view))
+  }
+}
+
+// The same for the diff open in it, by its file.
+export async function editPullDiff($: EngineInterface, opened: PullView, path: string, change: Partial<PullFileDiff>) {
+  const shown = (await readPullView($))?.diff
+  if (shown && shown.path === path) await editPullView($, opened, { diff: { ...shown, ...change } })
 }
 
 // The plugins and MCP servers the engine reports for the session (FR-HARN-2); none when it cannot say.

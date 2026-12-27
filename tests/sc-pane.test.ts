@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { On, ProcessRunResult } from 'claude-code'
 
 import { BUTTON, BUTTON_ICON, ICON, INK, PRIMARY, ROUNDED, TINT } from '../hooks/constants'
@@ -9,6 +9,24 @@ import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, pre
 import { buildHarness, fileBody, formatTokens, frontmatterOf, harnessSummary, hooksFromSettings, type HarnessInput } from '../hooks/helpers/harness'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
 import { parseGraph } from '../hooks/helpers/parse'
+import { detailCalls, listCalls, pullRefs, pullRemotes, refusedTokenIn, setupProblem, setupWords, sshNicknames, sshServerIn } from '../hooks/helpers/pullHosts'
+import {
+  bodyStart,
+  branchNames,
+  checksLine,
+  groupPulls,
+  markOwn,
+  parseDetails,
+  parsePulls,
+  pullAge,
+  pullBody,
+  pullIds,
+  pullPathspecs,
+  remoteTips,
+  reviewLine,
+  signedInAs,
+  sourceLabel,
+} from '../hooks/helpers/pullRequests'
 import {
   excludePathspecs,
   fillBody,
@@ -21,6 +39,7 @@ import {
 import { draftOf, messageText, middleCut, shortAge, shortDir, shortSubject, wrapText } from '../hooks/helpers/text'
 import { fileTree } from '../hooks/helpers/tree'
 import { liveSvg } from '../hooks/helpers/view'
+import type { PullHost, PullRemote, PullRequest } from '../types'
 
 const PANE = {
   plugin: 'sc-pane',
@@ -790,7 +809,7 @@ test('FR-CHG-1 FR-CHG-2 FR-MSG-2 shows changes and commits a generated message',
   }
 })
 
-test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control, /sc-pane-graph on Graph and /sc-pane-hooks on Git hooks', async ($, on) => {
+test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control, /sc-pane-graph on Graph, /sc-pane-hooks on Git hooks and /sc-pane-prs on Pull requests', async ($, on) => {
   configFiles(on)
   const calls: Call[] = []
   const opened: string[] = []
@@ -803,6 +822,7 @@ test('FR-PANE-1 FR-PANE-2 /sc-pane opens the pane on Source Control, /sc-pane-gr
   for (const [command, shownKey] of [
     ['sc-pane-graph', 'graph-refresh'],
     ['sc-pane-hooks', 'hooks-refresh'],
+    ['sc-pane-prs', 'prs-refresh'],
     ['sc-pane', 'commit'],
   ] as const) {
     opened.length = 0
@@ -2622,4 +2642,922 @@ test('FR-HARN-6 FR-HARN-7 FR-HARN-11 View file draws the file, Copy path copies,
     await ui.unmount()
   }
   expect(fake.runs.filter(argv => argv[0] !== 'git')).toEqual([])
+})
+
+// Pull requests (FR-PR-*). Each host's answers have the shape its tool documents or its source shows; none was recorded
+// from a live repository yet (OPEN-34).
+const NOW = Date.parse('2026-12-23T12:00:00Z')
+
+function remoteOn(host: PullHost | null, path: string, server = ''): PullRemote {
+  const known = { github: 'github.com', azure: 'dev.azure.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' }
+
+  return { name: 'origin', server: server || (host ? known[host] : 'git.example.ie'), path, host }
+}
+
+function pullOf(id: number, change: Partial<PullRequest> = {}): PullRequest {
+  return {
+    id,
+    title: `Pull ${id}`,
+    author: 'mkelly',
+    isMine: false,
+    isWaiting: false,
+    source: `feature/${id}`,
+    target: 'main',
+    fork: null,
+    isDraft: false,
+    createdAt: NOW - id * 3_600_000,
+    url: `https://github.com/example/portal/pull/${id}`,
+    ...change,
+  }
+}
+
+const GH_LIST = [
+  {
+    number: 128,
+    title: 'Add Irish\tlocale strings',
+    author: { login: 'me', is_bot: false },
+    headRefName: 'feature/scm',
+    baseRefName: 'main',
+    isDraft: false,
+    createdAt: '2026-12-23T10:00:00Z',
+    url: 'https://github.com/example/portal/pull/128',
+    isCrossRepository: false,
+    headRepositoryOwner: { login: 'example' },
+  },
+  {
+    number: 127,
+    title: 'Retry failed document uploads',
+    author: { login: 'mkelly' },
+    headRefName: 'fix/upload-retry',
+    baseRefName: 'main',
+    isDraft: false,
+    createdAt: '2026-12-23T07:00:00Z',
+    url: 'https://github.com/example/portal/pull/127',
+    isCrossRepository: true,
+    headRepositoryOwner: { login: 'mkelly' },
+  },
+  {
+    number: 121,
+    title: 'Split the settings page into tabs',
+    author: { login: 'me' },
+    headRefName: 'feature/settings-tabs',
+    baseRefName: 'main',
+    isDraft: true,
+    createdAt: '2026-12-21T07:00:00Z',
+    url: 'https://github.com/example/portal/pull/121',
+    isCrossRepository: false,
+    headRepositoryOwner: { login: 'example' },
+  },
+  {
+    number: 126,
+    title: 'Bump the build image to Node 22',
+    author: { login: 'app/renovate', is_bot: true },
+    headRefName: 'renovate/node-22',
+    baseRefName: 'main',
+    isDraft: false,
+    createdAt: '2026-12-23T03:00:00Z',
+    url: 'http://github.com/example/portal/pull/126',
+    isCrossRepository: false,
+    headRepositoryOwner: { login: 'example' },
+  },
+]
+
+const LONG_BODY = ['<!-- template\nnotes -->', 'Adds the Irish strings.\r', '', ...Array.from({ length: 12 }, (_, i) => `- point ${i + 1}`)].join('\n')
+
+const GH_VIEW = {
+  body: LONG_BODY,
+  reviewDecision: 'REVIEW_REQUIRED',
+  reviewRequests: [{ __typename: 'User', login: 'aobrien' }],
+  reviews: [],
+}
+
+// `gh pr checks`, one entry a check whatever started it.
+const GH_CHECKS = [
+  { bucket: 'fail', name: 'unit-tests' },
+  { bucket: 'pass', name: 'lint' },
+  { bucket: 'pending', name: 'e2e' },
+  { bucket: 'pass', name: 'deploy/preview' },
+  { bucket: 'skipping', name: 'triage' },
+]
+
+const AZ_LIST = [
+  {
+    pullRequestId: 412,
+    title: 'Fix the date format in exports',
+    description: 'Exports now use the ISO format.',
+    isDraft: false,
+    creationDate: '2026-12-22T12:00:00.123456+00:00',
+    createdBy: { displayName: 'Sample Author', uniqueName: 'Sample@Example.com', id: 'a' },
+    sourceRefName: 'refs/heads/fix/export-dates',
+    targetRefName: 'refs/heads/main',
+    forkSource: { name: 'refs/heads/fix/export-dates', repository: { name: 'portal-fork' } },
+    reviewers: [{ displayName: 'Me', uniqueName: 'Me@Example.com', vote: 0 }],
+  },
+  {
+    pullRequestId: 411,
+    title: 'Move the case search',
+    isDraft: true,
+    creationDate: '2026-12-20T12:00:00+00:00',
+    createdBy: { displayName: 'Me', uniqueName: 'Me@Example.com', id: 'b' },
+    sourceRefName: 'refs/heads/feature/case-search',
+    targetRefName: 'refs/heads/release/2.0',
+    forkSource: null,
+    reviewers: [{ displayName: 'Sample Reviewer', uniqueName: 'other@example.com', vote: 10 }],
+  },
+  {
+    pullRequestId: 410,
+    title: 'Already reviewed',
+    isDraft: false,
+    creationDate: '2026-12-19T12:00:00+00:00',
+    createdBy: { displayName: 'Sample Author', uniqueName: 'sample@example.com', id: 'a' },
+    sourceRefName: 'refs/heads/feature/reviewed',
+    targetRefName: 'refs/heads/main',
+    forkSource: null,
+    reviewers: [{ displayName: 'Me', uniqueName: 'me@example.com', vote: 10 }],
+  },
+]
+
+const GL_LIST = [
+  {
+    iid: 12,
+    title: 'Correct the plural rules',
+    author: { username: 'aobrien' },
+    source_branch: 'fix/ga-plurals',
+    target_branch: 'main',
+    draft: false,
+    created_at: '2026-12-23T11:40:00.000Z',
+    web_url: 'https://gitlab.com/example/apps/portal/-/merge_requests/12',
+    source_project_id: 7,
+    target_project_id: 5,
+    reviewers: [{ username: 'me' }],
+  },
+]
+
+const BB_ITEM = {
+  id: 7,
+  title: 'Log the correlation id',
+  draft: false,
+  author: { display_name: 'Sample Author', nickname: 'sauthor' },
+  created_on: '2026-12-19T12:00:00.000000+00:00',
+  links: { html: { href: 'https://bitbucket.org/example/portal/pull-requests/7' } },
+  source: { branch: { name: 'feature/correlation-id' }, repository: { full_name: 'example/portal' } },
+  destination: { branch: { name: 'main' } },
+}
+
+test('FR-PR-2 FR-PR-3 a remote is matched to its host by its address, and only the names a repository can have pass', () => {
+  const read = (url: string, own = {}) => pullRemotes(`origin\t${url} (fetch)\norigin\t${url} (push)\n`, own).map(one => [one.host, one.server, one.path])
+
+  for (const url of ['https://github.com/example/portal.git', 'git@github.com:example/portal.git', 'ssh://git@ssh.github.com:443/example/portal.git', 'https://GitHub.com/example/portal/']) {
+    expect([url, read(url)]).toEqual([url, [['github', 'github.com', 'example/portal']]])
+  }
+  for (const url of [
+    'https://org@dev.azure.com/org/My%20Project/_git/portal',
+    'git@ssh.dev.azure.com:v3/org/My%20Project/portal',
+    'https://org.visualstudio.com/DefaultCollection/My%20Project/_git/portal',
+    'org@vs-ssh.visualstudio.com:v3/org/My%20Project/portal',
+    'https://dev.azure.com/org/My%20Project/_git/_full/portal',
+  ]) {
+    expect([url, read(url)]).toEqual([url, [['azure', 'dev.azure.com', 'org/My Project/portal']]])
+  }
+  // A repository named like its project may leave the project out.
+  expect(read('https://dev.azure.com/org/_git/portal')).toEqual([['azure', 'dev.azure.com', 'org/portal/portal']])
+  expect(read('git@gitlab.com:example/apps/portal.git')).toEqual([['gitlab', 'gitlab.com', 'example/apps/portal']])
+  expect(read('https://user:secret@bitbucket.org/example/portal.git')).toEqual([['bitbucket', 'bitbucket.org', 'example/portal']])
+
+  // A server of the person's own is known only when their file names it.
+  expect(read('git@git.example.ie:team/portal.git')).toEqual([[null, 'git.example.ie', 'team/portal']])
+  expect(read('git@git.example.ie:team/portal.git', { 'git.example.ie': 'gitlab' })).toEqual([['gitlab', 'git.example.ie', 'team/portal']])
+
+  // Folders, Windows drives, and names a command line could read as more than a name.
+  for (const url of ['/srv/git/portal.git', '../portal', 'C:/repos/portal', 'C:\\repos\\portal', 'https://github.com/example', 'https://dev.azure.com/org/a&calc/_git/portal', 'https://dev.azure.com/org/%22x%22/_git/portal', 'https://github.com/--flag/portal', 'https://github.com/../portal^']) {
+    expect([url, read(url)]).toEqual([url, []])
+  }
+
+  // One remote per repository, origin first.
+  const listed = [
+    'fork\thttps://github.com/me/portal.git (fetch)',
+    'same\tgit@github.com:example/portal.git (fetch) [blob:none]',
+    'origin\thttps://github.com/example/portal.git (fetch)',
+    '-x\thttps://github.com/bad/name.git (fetch)',
+  ]
+  expect(pullRemotes(listed.join('\n'), {}).map(one => [one.name, one.path])).toEqual([
+    ['origin', 'example/portal'],
+    ['fork', 'me/portal'],
+  ])
+})
+
+test('FR-PR-2 an SSH nickname is read as the server it stands for, and only names ssh takes as a server are asked about', () => {
+  const listed = (...urls: string[]) => urls.map((url, at) => `r${at}\t${url} (fetch)\nr${at}\t${url} (push)\n`).join('')
+  // Asked once a name, as it is written; never for a host already known, another kind of address, or an option.
+  const urls = ['git@Github-Work:team/app.git', 'ssh://git@Github-Work/team/api.git', 'git@github.com:a/b.git', 'https://git.example.ie/a/b.git', 'git@-oProxyCommand=x:a/b.git', 'git@a;b:a/b.git', '/srv/git/portal.git', 'C:/repos/portal']
+  expect(sshNicknames(listed(...urls), {})).toEqual(['Github-Work'])
+  expect(sshNicknames(listed('git@git.example.ie:a/b.git'), {})).toEqual(['git.example.ie'])
+  expect(sshNicknames(listed('git@git.example.ie:a/b.git'), { 'git.example.ie': 'gitlab' })).toEqual([])
+
+  expect(sshServerIn('user git\r\nhostname GitHub.com\r\nport 22\r\n')).toBe('github.com')
+  expect(sshServerIn('canonicalizehostname false\nport 22\n')).toBeNull()
+
+  const read = (url: string, server: string, own = {}) =>
+    pullRemotes(listed(url), own, new Map(sshNicknames(listed(url), own).map(name => [name, server]))).map(one => [one.host, one.server, one.path])
+  expect(read('git@Github-Work:team/app.git', 'github.com')).toEqual([['github', 'github.com', 'team/app']])
+  expect(read('git@github.com-work:team/app.git', 'ssh.github.com')).toEqual([['github', 'github.com', 'team/app']])
+  expect(read('git@azure-work:v3/org/My%20Project/portal', 'ssh.dev.azure.com')).toEqual([['azure', 'dev.azure.com', 'org/My Project/portal']])
+  expect(read('git@bb:example/portal.git', 'altssh.bitbucket.org')).toEqual([['bitbucket', 'bitbucket.org', 'example/portal']])
+  expect(read('git@work:team/portal.git', 'git.example.ie', { 'git.example.ie': 'gitlab' })).toEqual([['gitlab', 'git.example.ie', 'team/portal']])
+  // A nickname for a server nobody named asks about the server, which is the name the setting takes.
+  expect(read('git@work:team/portal.git', 'git.example.ie')).toEqual([[null, 'git.example.ie', 'team/portal']])
+  // A server's own name keeps standing for it, whatever address its SSH settings lead to.
+  expect(read('git@git.example.ie:team/portal.git', '10.0.0.5')).toEqual([[null, 'git.example.ie', 'team/portal']])
+  expect(read('git@git.example.ie:team/portal.git', '10.0.0.5', { 'git.example.ie': 'gitlab' })).toEqual([['gitlab', 'git.example.ie', 'team/portal']])
+
+  // The same repository under a nickname and its own name is one.
+  const both = 'work\tgit@github-work:team/app.git (fetch)\norigin\thttps://github.com/team/app.git (fetch)\n'
+  expect(pullRemotes(both, {}, new Map([['github-work', 'github.com']])).map(one => one.name)).toEqual(['origin'])
+})
+
+test('FR-PR-3 FR-CFG-1 pullRequests.hosts works in your own file only', () => {
+  const file = JSON.stringify({ pullRequests: { hosts: { 'Git.Example.ie': 'gitlab' } } })
+  const mine = parseConfig(file, 'user')
+  expect(mine.problems).toEqual([])
+  expect(resolveSettings({ model: 'haiku', includeBody: true }, [{ ...mine.layer, source: 'user' }]).pullHosts).toEqual({ 'git.example.ie': 'gitlab' })
+
+  const theirs = parseConfig(file, 'repo')
+  expect(theirs.problems).toEqual(['pullRequests works in your own sc-pane.json only'])
+  expect(theirs.layer.pullRequests).toBeUndefined()
+  // Even a layer that somehow held one is not read from the repository's file.
+  expect(resolveSettings({ model: 'haiku', includeBody: true }, [{ ...mine.layer, source: 'repo' }]).pullHosts).toEqual({})
+
+  expect(parseConfig('{"pullRequests":{"hosts":{"git.example.ie":"bitbucket"}}}').problems).toHaveLength(1)
+  expect(parseConfig('{"pullRequests":{"hosts":{"https://git.example.ie":"gitlab"}}}').problems).toHaveLength(1)
+  expect(parseConfig('{"pullRequests":{"token":"x"}}').problems).toHaveLength(1)
+})
+
+test('FR-PR-4 NFR-2 each host\'s list reads into one shape, and an answer in another shape is a failure', () => {
+  const github = parsePulls(remoteOn('github', 'example/portal'), GH_LIST)
+  expect(github.map(one => one.id)).toEqual([128, 127, 126, 121])
+  expect(github[0]).toMatchObject({ title: 'Add Irish locale strings', author: 'me', source: 'feature/scm', target: 'main', fork: null, createdAt: Date.parse('2026-12-23T10:00:00Z') })
+  expect(github[1]?.fork).toBe('mkelly')
+  // An app's own name, and a page that is not https left out.
+  expect([github[2]?.author, github[2]?.url]).toEqual(['renovate', ''])
+  const marked = markOwn(github, { mine: pullIds([{ number: 128 }, { number: 121 }]), waiting: pullIds([{ number: 127 }, { number: 121 }]) })
+  expect(marked.map(one => [one.id, one.isMine, one.isWaiting])).toEqual([[128, true, false], [127, false, true], [126, false, false], [121, true, false]])
+  expect('authorId' in (marked[0] ?? {})).toBe(false)
+
+  const azureRemote = remoteOn('azure', 'org/My Project/portal')
+  const azure = parsePulls(azureRemote, AZ_LIST)
+  expect(azure[0]).toMatchObject({ id: 412, source: 'fix/export-dates', target: 'main', fork: '', url: 'https://dev.azure.com/org/My%20Project/_git/portal/pullrequest/412' })
+  expect(azure[1]).toMatchObject({ id: 411, isDraft: true, target: 'release/2.0', fork: null })
+  // A review already given does not wait, whatever `--reviewer me` lists.
+  const me = signedInAs('azure', { user: { name: 'ME@example.com' } })
+  const azureMarked = markOwn(azure, { mine: new Set([411]), waiting: new Set([412, 410]), me })
+  expect(azureMarked.map(one => [one.id, one.isMine, one.isWaiting])).toEqual([[412, false, true], [411, true, false], [410, false, false]])
+
+  const gitlab = markOwn(parsePulls(remoteOn('gitlab', 'example/apps/portal'), GL_LIST), { me: signedInAs('gitlab', { username: 'me' }) })
+  expect(gitlab[0]).toMatchObject({ id: 12, isWaiting: true, isMine: false, fork: '' })
+
+  // Bitbucket's tool documents no shape, so a list is found bare or wrapped, and with either way of naming things.
+  const flat = { id: 8, title: 'Flat', author: 'Someone', createdAt: '2026-12-20T12:00:00Z', sourceBranch: 'a', destinationBranch: 'main', url: 'https://bitbucket.org/example/portal/pull-requests/8' }
+  const bitbucket = remoteOn('bitbucket', 'example/portal')
+  for (const wrap of [(items: unknown[]) => items, (items: unknown[]) => ({ ok: true, data: { items } }), (items: unknown[]) => ({ data: items }), (items: unknown[]) => ({ values: items })]) {
+    const read = parsePulls(bitbucket, wrap([BB_ITEM, flat]))
+    expect(read.map(one => [one.id, one.source, one.target, one.fork])).toEqual([[8, 'a', 'main', null], [7, 'feature/correlation-id', 'main', null]])
+  }
+  expect(parsePulls(bitbucket, [{ ...BB_ITEM, source: { ...BB_ITEM.source, repository: { full_name: 'someone/portal' } } }])[0]?.fork).toBe('someone')
+
+  // Nothing open is an empty list; anything else unreadable must not look like one.
+  expect(parsePulls(bitbucket, { data: { items: [] } })).toEqual([])
+  for (const answer of [{ ok: true }, null, 'text', [{ unknown: 1 }]]) expect(() => parsePulls(bitbucket, answer)).toThrow(/shape the pane does not know/)
+})
+
+test('FR-PR-6 each pull request stands in the first section that fits, newest first', () => {
+  const pulls = [
+    pullOf(1, { source: 'feature/scm', isMine: true }),
+    pullOf(2, { source: 'feature/scm', fork: 'someone' }),
+    pullOf(3, { isWaiting: true }),
+    pullOf(4, { isMine: true, isDraft: true }),
+    pullOf(5, { source: 'main' }),
+  ]
+  const sections = groupPulls(pulls, ['feature/scm'])
+  expect(sections.map(section => [section.title, section.pulls.map(one => one.id)])).toEqual([
+    ['This branch', [1]],
+    ['Waiting for your review', [3]],
+    ['Yours', [4]],
+    ['Other open', [2, 5]],
+  ])
+  expect(groupPulls([pullOf(9)], ['main']).map(section => section.id)).toEqual(['prs-other'])
+
+  // The branch goes by its upstream's name too, unless that is the branch new work starts from.
+  expect(branchNames({ branch: 'mine', upstream: 'origin/feature/theirs', defaultBranch: 'main' })).toEqual(['mine', 'feature/theirs'])
+  expect(branchNames({ branch: 'mine', upstream: 'origin/main', defaultBranch: 'main' })).toEqual(['mine'])
+
+  const minute = 60_000
+  expect([0.5, 20, 5 * 60, 3 * 24 * 60, 21 * 24 * 60, 130 * 24 * 60, 800 * 24 * 60].map(ago => pullAge(NOW - ago * minute, NOW))).toEqual(['now', '20m', '5h', '3d', '3w', '4mo', '2y'])
+  expect(pullAge(0, NOW)).toBe('')
+  expect([null, 'mkelly', ''].map(fork => sourceLabel(pullOf(1, { fork })))).toEqual(['feature/1', 'mkelly:feature/1', 'fork: feature/1'])
+})
+
+test('FR-PR-7 the review and checks lines say what stops a merge first', () => {
+  const none = { approved: 0, refusedBy: [], waiting: 0, needsMore: false }
+  expect(reviewLine({ ...none, waiting: 1 })).toEqual({ text: '● Review: waiting for 1 reviewer', tone: 'dim' })
+  expect(reviewLine({ ...none, approved: 1 })).toEqual({ text: '● Review: approved by 1', tone: 'success' })
+  expect(reviewLine({ ...none, approved: 1, waiting: 2 })).toEqual({ text: '● Review: approved by 1, waiting for 2', tone: 'dim' })
+  expect(reviewLine({ ...none, approved: 3, refusedBy: ['mkelly', 'aobrien'] })).toEqual({ text: '● Review: changes requested by mkelly and 1 more', tone: 'warning' })
+  const check = (state: 'passed' | 'failed' | 'running' | 'skipped', name: string = state) => ({ name, state })
+  expect(checksLine([])).toEqual({ text: '● No checks', tone: 'dim' })
+  expect(checksLine([check('passed'), check('passed'), check('passed')])).toEqual({ text: '● Checks: 3 passed', tone: 'success' })
+  expect(checksLine([check('failed', 'unit-tests'), check('running'), check('passed')])).toEqual({ text: '● Checks: 1 of 3 failed (unit-tests)', tone: 'warning' })
+  expect(checksLine([check('failed', 'a'), check('failed', 'b'), check('failed', 'c')]).text).toBe('● Checks: 3 of 3 failed (a, b, …)')
+  expect(checksLine([check('running', 'pipeline')])).toEqual({ text: '● Checks: still running (pipeline)', tone: 'dim' })
+
+  // A skipped check is counted apart, and is not one of those that ran.
+  expect(checksLine([check('passed'), check('passed'), check('skipped')])).toEqual({ text: '● Checks: 2 passed, 1 skipped', tone: 'success' })
+  expect(checksLine([check('failed', 'lint'), check('passed'), check('skipped')]).text).toBe('● Checks: 1 of 2 failed (lint)')
+  expect(checksLine([check('skipped'), check('skipped')])).toEqual({ text: '● Checks: 2 skipped', tone: 'dim' })
+
+  const github = parseDetails('github', [GH_VIEW, GH_CHECKS])
+  expect(github.review?.text).toBe('● Review: waiting for 1 reviewer')
+  expect(github.checks?.text).toBe('● Checks: 1 of 4 failed (unit-tests)')
+  expect(github.body.startsWith('Adds the Irish strings.\n')).toBe(true)
+  expect(parseDetails('github', [GH_VIEW, []]).checks?.text).toBe('● No checks')
+  expect(parseDetails('github', [GH_VIEW, undefined]).checks).toBeNull()
+
+  // Each person's last word counts: past a comment, and past being asked again, which leaves changes asked for standing.
+  const review = (login: string, state: string, day: number) => ({ author: { login }, state, submittedAt: `2026-12-0${day}T10:00:00Z` })
+  const reviewed = (reviews: unknown[], more: object = {}) => parseDetails('github', [{ ...GH_VIEW, reviewRequests: [], reviews, ...more }, []]).review?.text
+  const askedAgain = { reviewRequests: [{ login: 'mkelly' }], reviewDecision: 'CHANGES_REQUESTED' }
+  expect(reviewed([review('mkelly', 'CHANGES_REQUESTED', 1), review('mkelly', 'COMMENTED', 2)], askedAgain)).toBe('● Review: changes requested by mkelly')
+  expect(reviewed([review('mkelly', 'APPROVED', 3), review('mkelly', 'CHANGES_REQUESTED', 1)], { reviewDecision: 'APPROVED' })).toBe('● Review: approved by 1')
+  expect(reviewed([review('mkelly', 'APPROVED', 1)], { reviewRequests: [{ login: 'mkelly' }] })).toBe('● Review: waiting for 1 reviewer')
+  expect(reviewed([review('mkelly', 'DISMISSED', 1)])).toBe('● Review: needed, nobody asked yet')
+  expect(reviewed([], { reviewDecision: 'CHANGES_REQUESTED' })).toBe('● Review: changes requested')
+
+  const policies = [
+    { status: 'rejected', configuration: { type: { displayName: 'Build' }, settings: { displayName: 'PR build' } } },
+    { status: 'approved', configuration: { type: { displayName: 'Work item linking' }, settings: {} } },
+    { status: 'queued', configuration: { type: { displayName: 'Minimum number of reviewers' }, settings: {} } },
+  ]
+  const azure = parseDetails('azure', [{ ...AZ_LIST[1], description: 'Moves it.' }, policies])
+  expect([azure.body, azure.review?.text, azure.checks?.text]).toEqual(['Moves it.', '● Review: approved by 1', '● Checks: 1 of 2 failed (PR build)'])
+  // A call that failed leaves its line out rather than saying there is nothing.
+  expect(parseDetails('azure', [AZ_LIST[1], undefined]).checks).toBeNull()
+
+  const gitlab = parseDetails('gitlab', [
+    { description: 'Plurals.', head_pipeline: { status: 'running' }, reviewers: [{ username: 'me' }, { username: 'x' }] },
+    { approvals_left: 1, approved_by: [{ user: { username: 'x' } }] },
+  ])
+  expect([gitlab.body, gitlab.review?.text, gitlab.checks?.text]).toEqual(['Plurals.', '● Review: approved by 1, waiting for 1', '● Checks: still running (pipeline)'])
+
+  const bitbucket = parseDetails('bitbucket', [
+    { data: { ...BB_ITEM, description: 'Logs it.', participants: [{ role: 'REVIEWER', approved: true, user: { display_name: 'A' } }, { role: 'PARTICIPANT', approved: false }], statuses: [{ name: 'build', state: 'SUCCESSFUL' }] } },
+  ])
+  expect([bitbucket.body, bitbucket.review?.text, bitbucket.checks?.text]).toEqual(['Logs it.', '● Review: approved by 1', '● Checks: passed (build)'])
+
+  // A description: comments out, cut for the start, and nothing lost when it is short.
+  expect(pullBody('a\u0007b<!-- x\ny -->\r\n\n\n\nc')).toBe('a b\n\nc')
+  expect(pullBody('x'.repeat(30_000))).toHaveLength(20_001)
+  expect(bodyStart('short\ntext')).toBe('short\ntext')
+  expect(bodyStart(Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')).split('\n')).toHaveLength(8)
+  expect(bodyStart('word '.repeat(300)).length).toBeLessThan(605)
+})
+
+test('FR-PR-5 a failed call is told apart: not signed in, an extension missing, or a plain failure', () => {
+  const failed = (exitCode: number, stderr: string, stdout = '') => ({ exitCode, stdout, stderr })
+  const cases: [PullHost, ReturnType<typeof failed>, string | null][] = [
+    ['github', failed(4, 'To get started with GitHub CLI, please run:  gh auth login'), 'signedOut'],
+    ['github', failed(1, 'HTTP 401: Bad credentials (https://api.github.com/graphql)'), 'signedOut'],
+    ['github', failed(1, 'error connecting to github.com\ncheck your internet connection'), null],
+    ['azure', failed(2, "ERROR: 'repos' is misspelled or not recognized by the system."), 'noExtension'],
+    ['azure', failed(1, 'ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.'), 'signedOut'],
+    ['azure', failed(1, 'ERROR: TF401019: The Git repository does not exist'), null],
+    ['gitlab', failed(1, 'ERROR: 401 Unauthorized'), 'signedOut'],
+    ['bitbucket', failed(77, '', '{"ok":false,"error":{"code":"AUTH_INVALID"}}'), 'signedOut'],
+    ['bitbucket', failed(1, 'connect ETIMEDOUT'), null],
+  ]
+  for (const [host, answer, kind] of cases) expect([host, answer.stderr, setupProblem(host, answer)]).toEqual([host, answer.stderr, kind])
+  expect(refusedTokenIn('  X Failed to log in to github.com using token (GITHUB_TOKEN)\n  - The token in GITHUB_TOKEN is invalid.')).toBe('GITHUB_TOKEN')
+  expect(refusedTokenIn('  - The token in default is invalid.')).toBeNull()
+
+  const words = (kind: 'noCli' | 'signedOut' | 'noExtension' | 'unknownHost', remote: PullRemote) => setupWords({ kind, refusedToken: null }, remote)
+  expect(words('noCli', remoteOn('bitbucket', 'a/b'))).toMatchObject({ title: 'Teamwork Graph CLI not found', command: 'twg login\ntwg setup bitbucket' })
+  expect(words('noCli', remoteOn('azure', 'a/b/c')).command).toBe('az extension add --name azure-devops\naz login')
+  expect(words('signedOut', remoteOn('github', 'a/b', 'git.example.ie')).command).toBe('gh auth login --hostname git.example.ie')
+  expect(words('unknownHost', remoteOn(null, 'a/b')).title).toBe('Which host is git.example.ie?')
+})
+
+test('FR-PR-4 FR-PR-8 FR-PR-11 the calls only read, and a branch name reaches git as a ref alone', () => {
+  const remotes = [
+    remoteOn('github', 'example/portal'),
+    remoteOn('github', 'example/portal', 'git.example.ie'),
+    remoteOn('azure', 'org/My Project/portal'),
+    remoteOn('gitlab', 'example/apps/portal'),
+    remoteOn('bitbucket', 'example/portal'),
+  ]
+  for (const remote of remotes) {
+    const { list, own } = listCalls(remote)
+    for (const call of [list, ...Object.values(own), ...detailCalls(remote, 7)]) {
+      // The commands that only list or show, and for glab's plain requests, no option that makes one a write.
+      expect(call.join(' ')).toMatch(/^(gh pr (list|view|checks)|az (repos pr (list|show|policy list)|account show)|glab api|twg bitbucket pull-requests (query|get))\b/)
+      expect(call.filter(arg => /^(-X|--method|-f|-F|--field|--raw-field|--input|--web|--open)$/.test(arg))).toEqual([])
+    }
+  }
+  expect(listCalls(remotes[1]!).list.slice(3, 5)).toEqual(['-R', 'git.example.ie/example/portal'])
+  expect(listCalls(remotes[2]!).list).toContain('My Project')
+  expect(listCalls(remotes[3]!).list.at(-1)).toBe('projects/example%2Fapps%2Fportal/merge_requests?state=opened&per_page=100')
+
+  expect(pullRefs('github', pullOf(7, { fork: 'x' }))).toEqual({ base: 'refs/heads/main', head: 'refs/pull/7/head' })
+  expect(pullRefs('gitlab', pullOf(7))).toEqual({ base: 'refs/heads/main', head: 'refs/merge-requests/7/head' })
+  expect(pullRefs('azure', pullOf(7))).toEqual({ base: 'refs/heads/main', head: 'refs/heads/feature/7' })
+  expect(pullRefs('bitbucket', pullOf(7, { fork: 'x' })).head).toBeNull()
+  for (const source of ['a:refs/heads/main', 'a b', '*', 'a\nb']) expect(() => pullRefs('azure', pullOf(7, { source }))).toThrow(/cannot read/)
+
+  const sha = (digit: string) => digit.repeat(40)
+  expect([...remoteTips(`${sha('a')}\trefs/heads/main\n${sha('b')}\trefs/pull/7/head\nwarning: x\n`)]).toEqual([
+    ['refs/heads/main', sha('a')],
+    ['refs/pull/7/head', sha('b')],
+  ])
+  expect(pullPathspecs({ path: 'src/[id].tsx' })).toEqual([':(top,literal)src/[id].tsx'])
+  expect(pullPathspecs({ path: 'b.ts', from: 'a.ts' })).toEqual([':(top,literal)a.ts', ':(top,literal)b.ts'])
+})
+
+const BASE_SHA = 'a'.repeat(40)
+const HEAD_SHA = 'b'.repeat(40)
+
+type HostReply = { value: ProcessRunResult } | { deny: string }
+
+// A host beside the fake git: `host` answers its tool (`deny` rejects, as a tool the engine cannot start does), `remotes`
+// is `git remote -v`, `hasCommits` says whether the commits compared are here already, `ssh` is the server the person's
+// SSH settings give each nickname (without it `ssh` cannot start).
+type HostFake = {
+  ssh?: Record<string, string>
+  remotes?: string
+  hasCommits?: boolean
+  names?: string
+  host: (argv: readonly string[]) => HostReply | Promise<HostReply>
+}
+
+const GITHUB_REMOTE = 'origin\tgit@github.com:example/portal.git (fetch)\norigin\tgit@github.com:example/portal.git (push)\n'
+
+function fakeHost(calls: Call[], fake: HostFake, statusText: () => string = () => STATUS) {
+  const git = fakeGit(calls, statusText)
+
+  return async (_$: unknown, e: { argv: readonly string[]; init?: { stdin?: string; env?: Record<string, string> } }) => {
+    const [program, command, ...rest] = e.argv
+    if (['gh', 'az', 'glab', 'twg', 'cmd', 'where'].includes(program ?? '')) {
+      calls.push({ argv: e.argv })
+      return fake.host(e.argv)
+    }
+    if (program === 'ssh') {
+      calls.push({ argv: e.argv })
+      const name = rest[0] ?? ''
+
+      return fake.ssh ? ok(`user git\nhostname ${fake.ssh[name] ?? name}\nport 22\n`) : { deny: 'spawn ssh ENOENT' }
+    }
+    const isPullDiff = command === 'diff' && rest.some(arg => arg.includes('...'))
+    if (command === 'remote' && rest[0] === '-v') return ok(fake.remotes ?? GITHUB_REMOTE)
+    if (command === 'ls-remote' || command === 'cat-file' || command === 'fetch' || isPullDiff) calls.push({ argv: e.argv })
+    if (command === 'ls-remote') return ok(rest.slice(1).map((ref, at) => `${at === 0 ? BASE_SHA : HEAD_SHA}\t${ref}\n`).join(''))
+    if (command === 'cat-file') return fake.hasCommits ? ok() : fail('fatal: Not a valid object name')
+    if (command === 'fetch') return ok()
+    if (isPullDiff && rest.includes('--name-status')) return ok(fake.names ?? 'A\0locales/ga/common.json\0M\0src/i18n/config.ts\0R090\0old/legacy.ts\0src/[id].tsx\0')
+    if (isPullDiff && rest.includes('--numstat')) return ok('142\t0\tlocales/ga/common.json\0' + '3\t1\tsrc/i18n/config.ts\0' + '8\t2\t\0old/legacy.ts\0src/[id].tsx\0')
+    if (isPullDiff) return ok(fileDiff((rest.at(-1) ?? '').replace(':(top,literal)', '')))
+
+    return git(_$, e)
+  }
+}
+
+// GitHub's answers by what is asked.
+function githubHost(argv: readonly string[]) {
+  if (argv[2] === 'view') return ok(JSON.stringify(GH_VIEW))
+  if (argv[2] === 'checks') return ok(JSON.stringify(GH_CHECKS))
+  if (argv.includes('--author')) return ok('[{"number":128},{"number":121}]')
+  if (argv.includes('--search')) return ok('[{"number":127}]')
+
+  return ok(JSON.stringify(GH_LIST))
+}
+
+const isHostCall = (call: Call) => call.argv[0] !== 'git'
+
+test('FR-PR-1 FR-PR-6 FR-PR-7 FR-PR-8 FR-PR-9 the tab lists pull requests, opens one, and steps through its files\' diffs', async ($, on) => {
+  configFiles(on)
+  mock.clock(on, { now: NOW })
+  const calls: Call[] = []
+  on('process.run', fakeHost(calls, { host: githubHost }))
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    // The Source Control tab never calls a host.
+    expect(calls.filter(isHostCall)).toEqual([])
+    await ui.press({ key: 'tab-prs' })
+
+    expect(await ui.find({ text: '● 4 open on GitHub' })).toBeDefined()
+    expect(await ui.find({ text: 'example/portal' })).toBeDefined()
+    for (const title of ['THIS BRANCH', 'WAITING FOR YOUR REVIEW', 'YOURS', 'OTHER OPEN']) expect(await ui.find({ text: title })).toBeDefined()
+    const rowOf = async (id: number) => nodesOf(await ui.drawn()).find(node => node.type === 'Box' && node.props?.key === `pull-row:${id}`)
+    const wordsIn = (tree: unknown) => nodesOf(tree).flatMap(node => (node.type === 'Text' ? (node.children ?? []).filter(child => typeof child === 'string') : []))
+    expect(wordsIn(await rowOf(121))).toContain('Draft')
+    expect(wordsIn(await rowOf(121))).toContain('2d')
+    expect(await ui.find({ text: 'mkelly:fix/upload-retry → main' })).toBeDefined()
+    if (surface === 'desktop') {
+      // One Button over the row's two lines (NFR-16).
+      const buttons = nodesOf(await rowOf(128)).filter(node => node.type === 'Button')
+      expect(buttons.map(node => [node.props?.key, node.props?.label])).toEqual([['pull:128', 'Add Irish locale strings']])
+      expect(nodesOf(buttons[0]).find(node => node.type === 'Box')?.props?.height).toBe(2)
+    }
+    await ui.press({ key: 'toggle:prs-other' })
+    expect(await ui.find({ key: 'pull:126' })).toBeUndefined()
+    await ui.press({ key: 'toggle:prs-other' })
+
+    // One open, in place of the list.
+    await ui.press({ key: 'pull:128' })
+    expect(await ui.find({ key: 'pull:127' })).toBeUndefined()
+    expect(await ui.find({ text: '#128 · you · opened 2h ago' })).toBeDefined()
+    expect(await ui.find({ text: 'feature/scm → main' })).toBeDefined()
+    expect(await ui.find({ text: '● Review: waiting for 1 reviewer' })).toBeDefined()
+    expect(await ui.find({ text: '● Checks: 1 of 4 failed (unit-tests)' })).toBeDefined()
+    const links = nodesOf(await ui.drawn()).filter(node => node.type === 'Link') as { props?: { href?: string; label?: string } }[]
+    expect(links.map(link => [link.props?.href, link.props?.label])).toEqual([['https://github.com/example/portal/pull/128', 'Open in browser']])
+    const bodyText = async () => (nodesOf(await ui.drawn()).find(node => node.type === 'Markdown')?.props as { text?: string } | undefined)?.text ?? ''
+    expect(await bodyText()).not.toContain('point 12')
+    await ui.press({ key: 'pull-whole' })
+    expect(await bodyText()).toContain('point 12')
+    expect(await ui.find({ text: '+153' })).toBeDefined()
+    expect(await ui.find({ text: '−3' })).toBeDefined()
+
+    // Spaced and set as the other tabs are (NFR-17).
+    const shown = nodesOf(await ui.drawn())
+    const gaps = shown.filter(node => node.type === 'Box').map(node => node.props?.gap)
+    expect(gaps[0]).toBe('md')
+    expect(gaps).not.toContain('lg')
+    expect(shown.filter(node => node.type === 'Text' && node.props?.mono && node.props.size !== 'caption')).toEqual([])
+
+    // The commits come by name of their refs alone: no destination, so no branch moves.
+    const refs = ['refs/heads/main', 'refs/pull/128/head']
+    expect(calls.filter(call => call.argv[1] === 'ls-remote').map(call => call.argv.slice(2))).toEqual([['origin', ...refs]])
+    expect(calls.filter(call => call.argv[1] === 'fetch').map(call => call.argv.slice(2))).toEqual([
+      ['--no-tags', '--no-recurse-submodules', '--refmap=', 'origin', ...refs],
+    ])
+
+    // A file's diff, stepped through, and back twice.
+    await ui.press({ key: 'pull-file:src/i18n/config.ts' })
+    expect(await ui.find({ text: '2 of 3' })).toBeDefined()
+    expect(await ui.find({ text: '#128: feature/scm against main' })).toBeDefined()
+    expect(await ui.find({ key: 'diff-stage' })).toBeUndefined()
+    const range = `${BASE_SHA}...${HEAD_SHA}`
+    expect(calls.at(-1)?.argv.slice(1)).toEqual(['diff', '--no-color', '--no-ext-diff', range, '--', ':(top,literal)src/i18n/config.ts'])
+    const source = () => ui.drawn().then(tree => nodesOf(tree).find(node => node.type === 'Code')?.props?.source)
+    expect(await source()).toContain('+new line')
+    await ui.press({ key: 'diff-next' })
+    expect(await ui.find({ text: '3 of 3' })).toBeDefined()
+    expect(calls.at(-1)?.argv.slice(-2)).toEqual([':(top,literal)old/legacy.ts', ':(top,literal)src/[id].tsx'])
+    await ui.press({ key: 'diff-next' })
+    expect(await ui.find({ text: 'This is the last changed file.' })).toBeDefined()
+    await ui.press({ key: 'dismiss' })
+    await ui.press({ key: 'diff-back' })
+    expect(await ui.find({ key: 'pull-back' })).toBeDefined()
+    await ui.press({ key: 'pull-back' })
+    expect(await ui.find({ key: 'pull:127' })).toBeDefined()
+
+    // Nothing was written: git only listed, fetched and compared.
+    const wrote = calls.map(call => call.argv).filter(argv => argv[0] === 'git' && ['switch', 'checkout', 'merge', 'push', 'pull', 'commit', 'branch', 'update-ref'].includes(argv[1] ?? '') && !argv.includes('-r'))
+    expect(wrote).toEqual([])
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('FR-PR-8 FR-PR-4 commits already here are not fetched, and a fork on Azure DevOps shows its details without files', async ($, on) => {
+  configFiles(on, {}, { isWindows: true })
+  mock.clock(on, { now: NOW })
+  const calls: Call[] = []
+  const host = (argv: readonly string[]) => {
+    if (argv.includes('account')) return ok('{"user":{"name":"me@example.com"}}')
+    if (argv.includes('policy')) return ok('[{"status":"approved","configuration":{"type":{"displayName":"Build"},"settings":{}}}]')
+    if (argv.includes('show')) return ok(JSON.stringify({ ...AZ_LIST[argv.includes('412') ? 0 : 1] }))
+    if (argv.includes('--creator')) return ok(JSON.stringify([AZ_LIST[1]]))
+    if (argv.includes('--reviewer')) return ok(JSON.stringify([AZ_LIST[0], AZ_LIST[2]]))
+
+    return ok(JSON.stringify(AZ_LIST))
+  }
+  on('process.run', fakeHost(calls, { host, hasCommits: true, remotes: 'origin\thttps://org@dev.azure.com/org/My%20Project/_git/portal (fetch)\n' }))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await ui.press({ key: 'tab-prs' })
+  expect(await ui.find({ text: '● 3 open on Azure DevOps' })).toBeDefined()
+  // `az` is a script on Windows, so `cmd` starts it (NFR-18), and the list is asked for alone before the rest.
+  const hostCalls = calls.filter(isHostCall).map(call => call.argv)
+  expect(hostCalls.every(argv => argv[0] === 'cmd' && argv[1] === '/c' && argv[2] === 'az')).toBe(true)
+  expect(hostCalls[0]).not.toContain('--creator')
+  expect(hostCalls).toHaveLength(4)
+
+  await ui.press({ key: 'pull:411' })
+  expect(await ui.find({ text: '● Review: approved by 1' })).toBeDefined()
+  expect(await ui.find({ key: 'pull-file:src/i18n/config.ts' })).toBeDefined()
+  expect(calls.filter(call => call.argv[1] === 'ls-remote').map(call => call.argv.slice(3))).toEqual([['refs/heads/release/2.0', 'refs/heads/feature/case-search']])
+  expect(calls.filter(call => call.argv[1] === 'fetch')).toEqual([])
+  await ui.press({ key: 'pull-back' })
+
+  await ui.press({ key: 'pull:412' })
+  expect(await ui.find({ text: 'fork: fix/export-dates → main' })).toBeDefined()
+  expect(await ui.find({ text: /^The source is a fork: its files can't be read here/ })).toBeDefined()
+  expect(await ui.find({ text: 'Exports now use the ISO format.' })).toBeDefined()
+  expect(calls.filter(call => call.argv[1] === 'ls-remote')).toHaveLength(1)
+  await ui.press({ key: 'pull-back' })
+  await ui.press({ key: 'tab-changes' })
+  await ui.unmount()
+})
+
+test('FR-PR-5 what is not set up shows in place of the list, and a failed refresh keeps the list', async ($, on) => {
+  configFiles(on)
+  mock.clock(on, { now: NOW })
+  let host: HostFake['host'] = githubHost
+  const fake: HostFake = { host: argv => host(argv) }
+  on('process.run', fakeHost([], fake))
+  const missing = () => ({ deny: 'Executable not found in $PATH: "gh"' })
+  const refused = (argv: readonly string[]) => (argv[1] === 'auth' ? fail('- The token in GITHUB_TOKEN is invalid.') : fail('HTTP 401: Bad credentials'))
+
+  for (const surface of SURFACES) {
+    host = missing
+    fake.remotes = undefined
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'tab-prs' })
+    expect(await ui.find({ text: 'GitHub CLI not found' })).toBeDefined()
+    expect(await ui.find({ text: 'gh auth login' })).toBeDefined()
+
+    host = refused
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Not signed in to GitHub' })).toBeDefined()
+    expect(await ui.find({ text: "GitHub refused the token in GITHUB_TOKEN. While it is set, gh uses it and won't sign you in." })).toBeDefined()
+    expect(await ui.find({ text: 'Remove GITHUB_TOKEN from your environment and restart Claude. Then run this in a terminal and press Refresh:' })).toBeDefined()
+
+    host = () => fail('error connecting to github.com')
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Could not read the pull requests' })).toBeDefined()
+    expect(await ui.find({ text: 'error connecting to github.com' })).toBeDefined()
+
+    host = () => ok('[]')
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'No open pull requests' })).toBeDefined()
+    expect(await ui.find({ text: '● 0 open on GitHub' })).toBeDefined()
+
+    // Only the calls about the person fail: the list shows, with why.
+    host = argv => (argv.includes('--search') ? fail('error connecting to github.com') : githubHost(argv))
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Could not tell which are yours or waiting for you: error connecting to github.com' })).toBeDefined()
+    expect(await ui.find({ key: 'pull:128' })).toBeDefined()
+
+    // `gh` fails on a pull request with no checks: an answer, so nothing is said to be missing.
+    host = argv => (argv[2] === 'checks' ? fail("no checks reported on the 'feature/scm' branch") : githubHost(argv))
+    await ui.press({ key: 'pull:128' })
+    expect(await ui.find({ text: '● No checks' })).toBeDefined()
+    expect(await ui.find({ text: /Could not read all of its reviews and checks/ })).toBeUndefined()
+    await ui.press({ key: 'pull-back' })
+
+    host = githubHost
+    await ui.press({ key: 'prs-refresh' })
+    host = () => fail('error connecting to github.com')
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Could not refresh the list: error connecting to github.com' })).toBeDefined()
+    expect(await ui.find({ key: 'pull:128' })).toBeDefined()
+    host = () => ok('<html>')
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Could not refresh the list: gh answered without JSON' })).toBeDefined()
+    host = githubHost
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: /Could not refresh the list/ })).toBeUndefined()
+
+    // A server nobody named, and no server at all: no tool is asked.
+    let asked = 0
+    host = () => {
+      asked += 1
+      return ok('[]')
+    }
+    fake.remotes = 'origin\tgit@git.example.ie:team/portal.git (fetch)\n'
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Which host is git.example.ie?' })).toBeDefined()
+    fake.remotes = 'origin\t/srv/git/portal.git (fetch)\n'
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'No remote to read pull requests from' })).toBeDefined()
+    expect(asked).toBe(0)
+
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('FR-PR-2 FR-PR-3 two repositories make a picker, and your own file names a GitLab server', async ($, on) => {
+  configFiles(on, { [USER_FILE]: '{"pullRequests":{"hosts":{"git.example.ie":"gitlab"}}}' })
+  mock.clock(on, { now: NOW })
+  const calls: Call[] = []
+  const host = (argv: readonly string[]) => {
+    if (argv[0] === 'gh') return githubHost(argv)
+    const endpoint = argv.at(-1) ?? ''
+    if (endpoint === 'user') return ok('{"username":"me"}')
+    if (endpoint.endsWith('/approvals')) return ok('{"approvals_left":0,"approved_by":[]}')
+    if (endpoint.endsWith('/12')) return ok('{"description":"","head_pipeline":null,"reviewers":[]}')
+
+    return ok(JSON.stringify(GL_LIST))
+  }
+  on('process.run', fakeHost(calls, { host, hasCommits: true, remotes: `${GITHUB_REMOTE}work\tgit@git.example.ie:team/portal.git (fetch)\n` }))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await ui.press({ key: 'tab-prs' })
+  const picker = await ui.find({ key: 'prs-remote' })
+  expect(picker?.props).toMatchObject({ value: 'origin', options: [{ value: 'origin', label: 'origin · example/portal' }, { value: 'work', label: 'work · team/portal' }] })
+  await ui.press({ key: 'pull:128' })
+  await ui.press({ key: 'pull-back' })
+
+  await ui.select({ key: 'prs-remote', value: 'work' })
+  expect(await ui.find({ text: '● 1 open on GitLab' })).toBeDefined()
+  expect(await ui.find({ key: 'pull:128' })).toBeUndefined()
+  expect(calls.filter(call => call.argv[0] === 'glab').every(call => call.argv.slice(1, 4).join(' ') === 'api --hostname git.example.ie')).toBe(true)
+  // GitLab writes its numbers with !, and an empty description says so.
+  expect(await ui.find({ text: '!12' })).toBeDefined()
+  await ui.press({ key: 'pull:12' })
+  expect(await ui.find({ text: '!12 · aobrien · opened 20m ago' })).toBeDefined()
+  expect(await ui.find({ text: 'No description.' })).toBeDefined()
+  expect(calls.filter(call => call.argv[1] === 'ls-remote').at(-1)?.argv.slice(2)).toEqual(['work', 'refs/heads/main', 'refs/merge-requests/12/head'])
+  await ui.press({ key: 'tab-changes' })
+  await ui.unmount()
+})
+
+test('FR-PR-2 a remote with an SSH nickname lists its pull requests, and asks which host it is when ssh cannot say', async ($, on) => {
+  configFiles(on)
+  mock.clock(on, { now: NOW })
+  const calls: Call[] = []
+  const fake: HostFake = { host: githubHost, remotes: 'origin\tgit@github-work:example/portal.git (fetch)\n', hasCommits: true }
+  on('process.run', fakeHost(calls, fake))
+  const asked = () => calls.filter(call => call.argv[0] === 'ssh').map(call => call.argv)
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    fake.ssh = { 'github-work': 'github.com' }
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    expect(asked()).toEqual([])
+    await ui.press({ key: 'tab-prs' })
+    expect(await ui.find({ text: '● 4 open on GitHub' })).toBeDefined()
+    expect(asked()).toEqual([['ssh', '-G', 'github-work']])
+    expect(calls.find(call => call.argv[0] === 'gh')?.argv.slice(3, 5)).toEqual(['-R', 'example/portal'])
+    // Git keeps using the remote itself, so the nickname's own key signs in.
+    await ui.press({ key: 'pull:128' })
+    expect(calls.find(call => call.argv[1] === 'ls-remote')?.argv[2]).toBe('origin')
+    await ui.press({ key: 'pull-back' })
+
+    fake.ssh = undefined
+    calls.length = 0
+    await ui.press({ key: 'prs-refresh' })
+    expect(await ui.find({ text: 'Which host is github-work?' })).toBeDefined()
+    expect(calls.filter(call => call.argv[0] === 'gh')).toEqual([])
+
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+const TURN = { answer: 'Done.', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
+
+test('FR-PR-10 the host is asked on showing the tab, a refresh, a push and a turn, never on the timer; one merged meanwhile closes', async ($, on) => {
+  configFiles(on)
+  const clock = mock.clock(on, { now: NOW })
+  const calls: Call[] = []
+  let listed: unknown[] = GH_LIST
+  let slow = 0
+  const isWholeList = (argv: readonly string[]) => argv[0] === 'gh' && argv[2] === 'list' && !argv.includes('--author') && !argv.includes('--search')
+  const host = async (argv: readonly string[]) => {
+    if (slow > 0) await clock.sleep(slow)
+
+    return isWholeList(argv) ? ok(JSON.stringify(listed)) : githubHost(argv)
+  }
+  on('process.run', fakeHost(calls, { host }))
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+  on('ui.panes', async () => ({ value: [{ id: 'sc-pane', title: 'Source Control', isShown: true }] as never }))
+  const lists = () => calls.filter(call => isWholeList(call.argv)).length
+
+  on('command.register', async (_$, e) => ({ value: { command: e.name } }))
+  on('session.start', async (_$, e) => ({ cwd: e.cwd }))
+  on('turn.complete', async () => ({ text: '' }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(lists()).toBe(0)
+  await ui.press({ key: 'tab-prs' })
+  expect(lists()).toBe(1)
+  await ui.press({ key: 'pull:128' })
+
+  const reads = calls.filter(call => call.argv[1] === 'status').length
+  const before = calls.filter(isHostCall).length
+  await clock.advance(30_000)
+  // The timer runs (git is read), and asks the host nothing.
+  expect(calls.filter(call => call.argv[1] === 'status').length).toBeGreaterThan(reads)
+  expect(calls.filter(isHostCall)).toHaveLength(before)
+
+  await $.turn.complete(TURN)
+  await clock.settle()
+  expect(lists()).toBe(2)
+  expect(await ui.find({ key: 'pull-back' })).toBeDefined()
+  // A subagent's end is not the turn's.
+  await $.turn.complete({ ...TURN, agentId: 'a1' })
+  await clock.settle()
+  expect(lists()).toBe(2)
+
+  // A turn ends without waiting for a slow host.
+  slow = 20_000
+  await $.turn.complete(TURN)
+  expect(await ui.find({ text: 'Reading pull requests…' })).toBeDefined()
+  await clock.advance(90_000)
+  slow = 0
+  await clock.settle()
+  expect(await ui.find({ text: 'Reading pull requests…' })).toBeUndefined()
+
+  // Merged on the host meanwhile: the list shows again and says so.
+  listed = GH_LIST.slice(1)
+  await ui.press({ key: 'prs-refresh' })
+  expect(await ui.find({ text: '#128 is no longer open.' })).toBeDefined()
+  expect(await ui.find({ key: 'pull:127' })).toBeDefined()
+
+  // On another tab, neither a turn nor a push asks the host.
+  await ui.press({ key: 'tab-changes' })
+  const quiet = calls.filter(isHostCall).length
+  await $.turn.complete(TURN)
+  await ui.press({ key: 'sync' })
+  await clock.settle()
+  expect(calls.filter(isHostCall)).toHaveLength(quiet)
+  await ui.unmount()
+})
+
+test('FR-PR-10 a read that lands after the person moved on is dropped, and a read holds up no action', async ($, on) => {
+  configFiles(on)
+  const clock = mock.clock(on, { now: NOW })
+  const calls: Call[] = []
+  let slow = 0
+  const host = async (argv: readonly string[]) => {
+    if (argv[2] === 'view' && slow > 0) await clock.sleep(slow)
+
+    return githubHost(argv)
+  }
+  on('process.run', fakeHost(calls, { host, hasCommits: true }))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  await ui.press({ key: 'tab-prs' })
+  slow = 5_000
+  void ui.press({ key: 'pull:128' })
+  await clock.settle()
+  expect(await ui.find({ text: 'Fetching #128…' })).toBeDefined()
+  void ui.press({ key: 'pull-back' })
+  await clock.settle()
+  void ui.press({ key: 'pull:127' })
+  await clock.settle()
+  expect(await ui.find({ text: 'Fetching #127…' })).toBeDefined()
+
+  // Staging works while the host is still answering.
+  void ui.press({ key: 'tab-changes' })
+  await clock.settle()
+  void ui.press({ key: 'stage:README.md' })
+  await clock.settle()
+  expect(ran(calls, 'add')).toEqual([['--', 'README.md']])
+  void ui.press({ key: 'tab-prs' })
+  await clock.advance(20_000)
+  expect(await ui.find({ text: /^#127 · mkelly/ })).toBeDefined()
+  expect(await ui.find({ text: /Fetching/ })).toBeUndefined()
+  void ui.press({ key: 'pull-back' })
+  void ui.press({ key: 'tab-changes' })
+  await clock.settle()
+  await ui.unmount()
+})
+
+test('BR-5 NFR-1 FR-PR-4 a hundred pull requests, many remotes and long names are accepted', async ($, on) => {
+  configFiles(on)
+  mock.clock(on, { now: NOW })
+  const hundred = Array.from({ length: 100 }, (_, i) => ({
+    ...GH_LIST[3],
+    number: i + 1,
+    title: i === 0 ? '' : `Title ${i} \u0007 ${'very long '.repeat(40)}`,
+    headRefName: `feature/${'long-'.repeat(30)}${i}`,
+  }))
+  const remotes = Array.from({ length: 70 }, (_, i) => `r${i}\thttps://github.com/example/portal-${i}.git (fetch)`).join('\n')
+  const names = Array.from({ length: 80 }, (_, i) => `M\0src/deep/folder/File${i}.tsx\0`).join('')
+  on('process.run', fakeHost([], { host: argv => (argv[2] === 'list' && !argv.includes('--author') && !argv.includes('--search') ? ok(JSON.stringify(hundred)) : githubHost(argv)), remotes, names, hasCommits: true }))
+
+  for (const surface of [...SURFACES, 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'tab-prs' })
+    expect(await ui.find({ text: '● 100+ open on GitHub' })).toBeDefined()
+    expect(await ui.find({ text: '…and 50 more' })).toBeDefined()
+    if (surface !== 'mobile') {
+      const { options } = (await ui.find({ key: 'prs-remote' }))?.props as unknown as { options: unknown[] }
+      expect(options).toHaveLength(64)
+    }
+    await ui.press({ key: 'pull:100' })
+    expect(await ui.find({ text: "…and 30 more: step through them with › in a file's diff." })).toBeDefined()
+    await ui.press({ key: 'pull-back' })
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
 })

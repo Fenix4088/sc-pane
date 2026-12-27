@@ -108,6 +108,19 @@
           "examples": [[".githooks"]]
         }
       }
+    },
+    "pullRequests": {
+      "description": "The Pull requests tab. Works in your own sc-pane.json only: a repository's file cannot set it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hosts": {
+          "description": "Servers of your own, by name as it stands in the remote's address, and what runs on each: GitHub Enterprise (github) or self-managed GitLab (gitlab). github.com, Azure DevOps, gitlab.com and bitbucket.org are recognised without it.",
+          "type": "object",
+          "additionalProperties": { "enum": ["github", "gitlab"] },
+          "examples": [{ "git.example.ie": "gitlab" }]
+        }
+      }
     }
   }
 }

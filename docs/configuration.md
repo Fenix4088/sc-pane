@@ -1,8 +1,8 @@
 # Configuring sc-pane with `sc-pane.json`
 
-> **Status.** The `generate`, `message` and `hooks` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
+> **Status.** The `generate`, `message`, `hooks` and `pullRequests` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
 
-`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
+`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, which of your own servers the Pull requests tab can read, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
 
 ## Where the files go
 
@@ -180,6 +180,28 @@ The pane runs the hooks git itself would run: those in the folder `core.hooksPat
 For one commit or push, **Commit without hooks** in the commit ▾ menu and **Push without hooks** beside Sync or in the `⋯` menu skip the hooks and the built-in commitlint check, as `git commit --no-verify` does. They show only while a hook would run.
 
 A repository's own file can name hook folders with `paths`. Those are scripts someone else chose, so the pane asks once per repository, at the first commit or push that would run them, and remembers your answer for that list of folders. If the list changes, it asks again. **Ask again** on the Git hooks tab clears the answer. Folders named in your own file run without asking.
+
+### `pullRequests`: servers of your own
+
+The Pull requests tab recognises github.com, Azure DevOps (`dev.azure.com`, `visualstudio.com`), gitlab.com and bitbucket.org from the remote's address. A GitHub Enterprise or GitLab server that your organisation runs needs naming here. [Pull requests tab](pull-requests.md) explains how to sign in to each host.
+
+A nickname from your SSH settings needs no entry: for `git@github-work:team/app.git` the tab asks `ssh -G github-work` which server it stands for. If that server is your organisation's own, name the server here, not the nickname.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `hosts` | object: server name to `github` or `gitlab` | none | What runs on each server. The name is the one in the remote's address: `git.example.ie` for `git@git.example.ie:team/portal.git`, or the server an SSH nickname stands for. |
+
+```json
+{
+  "pullRequests": {
+    "hosts": { "git.example.ie": "gitlab" }
+  }
+}
+```
+
+This section works in your own file only (`~/.claude/sc-pane.json`). In a repository's file it is reported and ignored: `gh` and `glab` can send a token you keep in an environment variable to the server they are pointed at, so a repository you cloned must not be able to choose that server.
+
+Bitbucket Data Center and Azure DevOps Server are not supported.
 
 ### `commit` (planned)
 

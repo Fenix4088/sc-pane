@@ -1,6 +1,8 @@
 export type FileChange = {
   path: string
   code: string
+  // The old path of a renamed or copied file, where the read gives it (`git diff --name-status`).
+  from?: string
   // Line counts from `git diff --numstat`; absent for untracked and binary files.
   added?: number
   removed?: number
@@ -59,7 +61,7 @@ export type Prompt = {
 // dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
 // branch search's text while it is open, the ⋯ menu and its form.
 export type PaneUi = {
-  tab: 'changes' | 'graph' | 'hooks' | 'harness'
+  tab: 'changes' | 'graph' | 'hooks' | 'harness' | 'prs'
   view: 'list' | 'tree'
   collapsed: string[]
   menu: 'commit' | 'remote' | null
@@ -126,6 +128,8 @@ export type Settings = {
   subjectMaxLength: number
   ticketPattern: string | null
   hooks: HookSettings
+  // sc-pane.json's `pullRequests.hosts`, from the user's own file alone (FR-PR-3): a server's name to what runs on it.
+  pullHosts: Record<string, OwnHost>
 }
 
 // Which sc-pane.json file set a value: the user's own or the repository's.
@@ -263,6 +267,77 @@ export type HarnessFile = {
   lines: number
 }
 
+// The hosts the Pull requests tab reads (FR-PR-2), and the two a person may run on a server of their own (FR-PR-3).
+export type PullHost = 'github' | 'azure' | 'gitlab' | 'bitbucket'
+export type OwnHost = 'github' | 'gitlab'
+
+// A remote of the repository: its name in git, the server and repository path from its address (never a name or
+// password in it), and what runs there; `host` null when that is not known.
+export type PullRemote = { name: string; server: string; path: string; host: PullHost | null }
+
+// One open pull request in one shape, whichever host it is on (FR-PR-4). `fork` is null when its source branch is in
+// the repository, else the fork's owner, empty when the host does not say. `createdAt` is in milliseconds, 0 when
+// unknown; `url` is empty unless it is an `https:` address.
+export type PullRequest = {
+  id: number
+  title: string
+  author: string
+  isMine: boolean
+  isWaiting: boolean
+  source: string
+  target: string
+  fork: string | null
+  isDraft: boolean
+  createdAt: number
+  url: string
+}
+
+// A line about an open pull request: its reviews, or its checks.
+export type PullSignal = { text: string; tone: 'success' | 'warning' | 'dim' }
+
+// Why there is no list to show and what the person can do about it (FR-PR-5). `refusedToken` names the environment
+// variable whose token the host refused.
+export type PullSetup = {
+  kind: 'noRemote' | 'unknownHost' | 'noCli' | 'noExtension' | 'signedOut'
+  refusedToken: string | null
+}
+
+// The last read of the pull requests (FR-PR-4). `remotes` are the different repositories to choose from, `remote` the
+// name of the one read; `rows` is null until a read succeeds; `hasMore` says the host may hold more than were read;
+// `note` is a part that could not be read, `problem` why the whole could not.
+export type PullsState = {
+  root: string | null
+  remotes: PullRemote[]
+  remote: string | null
+  rows: PullRequest[] | null
+  hasMore: boolean
+  note: string | null
+  setup: PullSetup | null
+  problem: string | null
+  // The label of the read that is running, null when none is (FR-PR-10).
+  reading: string | null
+}
+
+// The file of an open pull request whose diff shows in its place (FR-PR-9), as `FileDiff` holds one.
+export type PullFileDiff = Omit<FileDiff, 'side'>
+
+// The pull request open in place of the list (FR-PR-7). `body`, `review`, `checks` and `files` are null while they are
+// read; `detailsNote` and `filesNote` say why a part could not be. `base` and `head` are the commits compared.
+export type PullView = {
+  remote: string
+  pull: PullRequest
+  body: string | null
+  isWhole: boolean
+  review: PullSignal | null
+  checks: PullSignal | null
+  detailsNote: string | null
+  base: string | null
+  head: string | null
+  files: FileChange[] | null
+  filesNote: string | null
+  diff: PullFileDiff | null
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'sc-pane': {
@@ -277,6 +352,8 @@ declare module 'claude-code' {
       gitHooks: GitHooksState
       harness: HarnessState
       harnessFile: HarnessFile | null
+      pulls: PullsState
+      pullView: PullView | null
     }
   }
 }

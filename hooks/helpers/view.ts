@@ -19,6 +19,7 @@ export function toKit(elements: ElementTable, surface: RenderSurface): Kit {
     Svg: surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined,
     Code: elements.Code,
     Markdown: elements.Markdown,
+    Link: elements.Link,
   }
 }
 

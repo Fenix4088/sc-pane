@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import type { GraphCommit, GraphState } from '../../../types'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { showHarnessTab } from '../../actions/harness'
+import { showPullsTab } from '../../actions/pullRequests'
 import {
   branchAtCommit,
   checkoutDetached,
@@ -50,6 +51,7 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
     showGraph: reread,
     showHooks,
     showHarness: quietly(() => showHarnessTab($)),
+    showPulls: quietly(() => showPullsTab($)),
   }
   const topBar = (
     <TopBar kit={kit} tab="graph" actions={tabs}>

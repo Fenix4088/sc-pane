@@ -7,6 +7,7 @@ import type { GitHook, GitHooksState, HookRun, HookSettings } from '../../../typ
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
+import { showPullsTab } from '../../actions/pullRequests'
 import { refreshWithSettings } from '../../actions/panes'
 import { GAP, ICON, TONE } from '../../constants'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
@@ -114,6 +115,7 @@ export async function drawGitHooks($: EngineInterface, kit: Kit, options: Config
     },
     showHooks: quietly(() => refreshGitHooks($)),
     showHarness: quietly(() => showHarnessTab($)),
+    showPulls: quietly(() => showPullsTab($)),
   }
   const topBar = (
     <TopBar kit={kit} tab="hooks" actions={tabs}>

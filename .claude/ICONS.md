@@ -40,7 +40,7 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | [`git-branch`](https://lucide.dev/icons/git-branch) | Branch | ⎇ | Branch picker |
 | [`check`](https://lucide.dev/icons/check) | Done, passed | ✓ | "Working tree clean"; the status line's result; a hook's "Passed"; Copy path once it has copied (Copied elsewhere) |
 | [`folder`](https://lucide.dev/icons/folder) | Folder | none | Folder rows in the tree view |
-| [`rotate-cw`](https://lucide.dev/icons/rotate-cw) | Read again | ↻ | Refresh on all four tabs |
+| [`rotate-cw`](https://lucide.dev/icons/rotate-cw) | Read again | ↻ | Refresh on every tab |
 | [`refresh-cw`](https://lucide.dev/icons/refresh-cw) | Sync with the remote | ↻ | Sync |
 | [`arrow-down-to-line`](https://lucide.dev/icons/arrow-down-to-line) | Fetch | ⤓ | Fetch, with its word and alone beside Sync |
 | [`arrow-down`](https://lucide.dev/icons/arrow-down) | From the remote | ↓ | Pull; INCOMING rows (blue); Sync's behind count |
@@ -53,9 +53,9 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes | ↺ | File row, Discard all, the diff view's Discard |
 | [`trash-2`](https://lucide.dev/icons/trash-2) | Delete the file | ↺ | An untracked file's row and the diff view's Delete, since both delete it |
 | [`chevron-down`](https://lucide.dev/icons/chevron-down) | Open, or opens a menu | ▾ | Commit menu; an open folder; a hook's open output |
-| [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff view's Next |
-| [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff view's Previous |
-| [`arrow-left`](https://lucide.dev/icons/arrow-left) | Back | ‹ | Back in the diff view, in View file and in the `⋯` menu's Branches list |
+| [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Pull requests) |
+| [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff views' Previous (Source Control, Pull requests) |
+| [`arrow-left`](https://lucide.dev/icons/arrow-left) | Back | ‹ | Back in the diff views, in View file, in an open pull request and in the `⋯` menu's Branches list |
 | [`x`](https://lucide.dev/icons/x) | Dismiss | ✕ | The status line |
 | [`file-text`](https://lucide.dev/icons/file-text) | Read the file | View file | Harness: beside an open item's path |
 | [`copy`](https://lucide.dev/icons/copy) | Copy | Copy path | Harness: beside an open item's path |
@@ -70,7 +70,8 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | `M A D R U !` | Git's own status letters. |
 | `+12 −4` line counts | Numbers with a sign, not actions. |
 | `↵` beside the message box | The engine takes text only there (OPEN-12). |
-| Tabs | Decided on 23 December 2026: words alone. They are four short words, and only two of them have an icon people know. Icons would take about 90 px more, so the tabs would wrap in more panes. |
+| Tabs | Decided on 23 December 2026, when there were four: words alone. Few of them have an icon people know, and icons would take over 90 px more, so the tabs would wrap in more panes. |
+| **Open in browser** on a pull request | It is the engine's `Link`, which takes text only. |
 | Menu commands, Commit, Amend, Apply, Pop, Drop, Check out, Copy and other worded buttons | The words say it, and the boards draw them without icons. |
 
 Messages, the README and `docs/configuration.md` name a button by its word (Refresh, Generate), not by its glyph.

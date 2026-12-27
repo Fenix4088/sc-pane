@@ -16,6 +16,7 @@ import {
   toggleHarnessItem,
   viewHarnessFile,
 } from '../../actions/harness'
+import { showPullsTab } from '../../actions/pullRequests'
 import { GAP, HARNESS_SECTIONS, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, ROUNDED, TINT } from '../../constants'
 import {
   formatTokens,
@@ -88,6 +89,7 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
     },
     showHooks,
     showHarness: quietly(() => refreshHarness($)),
+    showPulls: quietly(() => showPullsTab($)),
   }
   const topBar = (
     <TopBar kit={kit} tab="harness" actions={tabs}>

@@ -1,5 +1,5 @@
 // Entry point: reads the options and wires every hook. The work lives in the modules it imports:
-// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its four tabs).
+// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its five tabs).
 import type { Register } from 'claude-code'
 
 import { refreshGitHooks } from './actions/gitHooks'
@@ -12,6 +12,7 @@ import {
   runGraphCommand,
   runHooksCommand,
   runPaneCommand,
+  runPullsCommand,
 } from './actions/panes'
 import { loadSettingsAndReport } from './config'
 import { PANE, REFRESH_INTERVAL } from './constants'
@@ -40,6 +41,10 @@ export const register: Register = (on, options) => {
       name: 'sc-pane-hooks',
       description: "Open the Source Control pane on its Git hooks tab: the repository's hooks and their last runs",
     })
+    await $.command.register({
+      name: 'sc-pane-prs',
+      description: "Open the Source Control pane on its Pull requests tab: the repository's open pull requests and their diffs",
+    })
 
     const repo = await refresh($).catch(() => null)
     if (repo) {
@@ -58,6 +63,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'sc-pane' }, async $ => runPaneCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-graph' }, async $ => runGraphCommand($)).catch(commandFailed)
   on('command.run', { command: 'sc-pane-hooks' }, async $ => runHooksCommand($)).catch(commandFailed)
+  on('command.run', { command: 'sc-pane-prs' }, async $ => runPullsCommand($)).catch(commandFailed)
 
   // A skill's path arrives only when it runs; the Harness tab keeps it to show a plugin's skill file (FR-HARN-7).
   on('skill.prompt', async ($, e, next) => {
@@ -69,7 +75,7 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    await refreshAfterTurn($, configOptions)
+    await refreshAfterTurn($, configOptions, e.agentId === undefined)
 
     return result
   })

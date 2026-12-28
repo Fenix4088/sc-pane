@@ -268,6 +268,9 @@ export const GRAPH_CONFIRM_LABEL: Record<NonNullable<GraphState['confirm']>, str
   checkout: 'Check out',
 }
 
+// A pull or a merge that brought nothing in, in git's own words.
+export const UP_TO_DATE = 'Already up to date.'
+export const NO_BRANCH_TO_PUSH = 'No branch is checked out to push.'
 export const NOTHING_TO_COMMIT = 'Nothing to commit: the working tree is clean.'
 
 // sc-pane.json (FR-CFG-*): the repository's file under its root, and the schema editors complete it from.

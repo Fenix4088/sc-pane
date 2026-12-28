@@ -1,6 +1,7 @@
 // The Harness tab's container (FR-HARN-*): reads the store, binds handlers to `$`, and draws what the session
-// loaded by kind, as the Harness boards draw it: the state line, closed sections that open on a press, a row that
-// opens under itself, and View file in place of the lists. Components below it get data and handlers only.
+// loaded by kind, as the Harness boards draw it: the state line, closed sections that open on a press to a folder for
+// each place their items come from, a row that opens under itself, and View file in place of the lists. Components
+// below it get data and handlers only.
 import type { EngineInterface } from 'claude-code'
 
 import type { HarnessFile, HarnessHook, HarnessItem, HarnessKind, HarnessPlugin, HarnessServer } from '../../../types'
@@ -18,11 +19,15 @@ import {
   viewHarnessFile,
 } from '../../actions/harness'
 import { showPullsTab } from '../../actions/pullRequests'
-import { GAP, HARNESS_SECTIONS, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, ROUNDED, TINT } from '../../constants'
+import { GAP, HARNESS_SECTIONS, ICON, LIST_LIMIT, PLUGIN_HOOKS_NOTE, PLUGIN_PATH_UNKNOWN, ROUNDED, ROW_HEIGHT, TINT } from '../../constants'
 import {
+  foldersOf,
   formatTokens,
+  type HarnessPlace,
   harnessSummary,
-  HOOK_SOURCE_LABEL,
+  itemPlace,
+  OWN_PLACE,
+  placeOf,
   PLUGIN_STATE,
   pluginDetail,
   SERVER_STATE,
@@ -33,10 +38,17 @@ import { errorText } from '../../helpers/text'
 import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
 import { clearNotice, readHarnessView, run, setNotice, setUi } from '../../store'
 import type { Kit, OnPress } from '../../types'
-import { BackButton, ConfirmCard, IconButton, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
+import { BackButton, ConfirmCard, Icon, IconButton, LeadIcon, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { SectionHeader } from '../sourceControl/SectionHeader'
 
 type Tone = 'success' | 'warning' | 'dim'
+type Label = { text: string; tone: Tone }
+
+// A plugin or an MCP server with its place in the whole list, which names its row whatever folder it stands in.
+type Placed<T> = T & { at: number }
+
+// A folder of a section as the tab draws it: its list is null while it is closed.
+type Folder = { id: string; title: string; count: number; isOwn: boolean; isOpen: boolean; onToggle: OnPress; list: JSX.Element | null }
 
 const KIND_OF_SECTION: Partial<Record<(typeof HARNESS_SECTIONS)[number]['id'], HarnessKind>> = {
   'harness-instructions': 'instruction',
@@ -45,11 +57,12 @@ const KIND_OF_SECTION: Partial<Record<(typeof HARNESS_SECTIONS)[number]['id'], H
   'harness-agents': 'agent',
 }
 
-// What an item's row shows on its right: where it comes from, or that it is not loaded.
-function labelOf(item: HarnessItem): { text: string; tone: Tone } {
+// What an item's row shows on its right: that it is not loaded, or what its folder's title doesn't say, that it is in
+// this project for its person alone.
+function labelOf(item: HarnessItem): Label | null {
   if (item.isLoaded === false) return { text: item.reason?.startsWith('Loads next session') ? 'Loads next session' : 'Not loaded', tone: 'warning' }
 
-  return { text: sourceLabel(item.source, item.plugin), tone: 'dim' }
+  return item.source === 'local' ? { text: sourceLabel(item.source, item.plugin), tone: 'dim' } : null
 }
 
 // What pressing View file or Copy path says when the pane has no path for the item (FR-HARN-7).
@@ -118,27 +131,50 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
   const copyId = ui.confirm?.startsWith('harness-copy:') ? ui.confirm.slice('harness-copy:'.length) : null
   const copyItem = copyId ? harness.items.find(one => one.id === copyId) : undefined
 
+  const open = (id: string) => quietly(() => toggleHarnessItem($, id))
+  // A section's entries, a folder for each place they come from (FR-HARN-12). This project's starts open and the others
+  // closed, so an id in `ui.collapsed` is a folder turned from how it starts.
+  const inFolders = <T,>(section: string, entries: readonly T[], place: (entry: T) => HarnessPlace, listOf: (own: T[]) => JSX.Element) => {
+    const folders: Folder[] = foldersOf(entries, place).map(folder => {
+      const id = `${section}:${folder.id}`
+      const isOwn = folder.id === OWN_PLACE
+      const isShown = isOpen(id) !== isOwn
+
+      return { id, title: folder.title, count: folder.entries.length, isOwn, isOpen: isShown, onToggle: toggle(id), list: isShown ? listOf(folder.entries) : null }
+    })
+
+    return <FolderList kit={kit} folders={folders} />
+  }
+  const plugins = harness.plugins.map((plugin, at) => ({ ...plugin, at }))
+  const servers = harness.servers.map((server, at) => ({ ...server, at }))
+  const contentOf = (id: (typeof HARNESS_SECTIONS)[number]['id'], items: HarnessItem[]) => {
+    if (id === 'harness-hooks') {
+      return inFolders(id, harness.hooks, hook => placeOf(hook.source), own => <HookList kit={kit} hooks={own} openId={harness.open} onToggle={open} />)
+    }
+    if (id === 'harness-plugins') {
+      return inFolders(id, plugins, plugin => placeOf(plugin.scope), own => <PluginList kit={kit} plugins={own} items={harness.items} openId={harness.open} onToggle={open} />)
+    }
+    if (id === 'harness-servers') {
+      return inFolders(id, servers, server => placeOf(server.scope), own => <ServerList kit={kit} servers={own} openId={harness.open} onToggle={open} />)
+    }
+    if (id === 'harness-instructions') {
+      return inFolders(id, items, itemPlace, own => <InstructionList kit={kit} items={own} openId={harness.open} copiedId={harness.copied} actions={actions} onToggle={open} />)
+    }
+
+    return inFolders(id, items, itemPlace, own => <ItemList kit={kit} items={own} openId={harness.open} copiedId={harness.copied} actions={actions} />)
+  }
+
   const sections = HARNESS_SECTIONS.map(section => {
     const kind = KIND_OF_SECTION[section.id]
     const items = kind ? harness.items.filter(one => one.kind === kind) : []
     const count =
       section.id === 'harness-hooks' ? harness.hooks.length : section.id === 'harness-plugins' ? harness.plugins.length : section.id === 'harness-servers' ? harness.servers.length : items.length
-    const body = !isOpen(section.id) ? null : section.id === 'harness-hooks' ? (
-      <HookList kit={kit} hooks={harness.hooks} openId={harness.open} onToggle={id => quietly(() => toggleHarnessItem($, id))} />
-    ) : section.id === 'harness-plugins' ? (
-      <PluginList kit={kit} plugins={harness.plugins} items={harness.items} openId={harness.open} onToggle={id => quietly(() => toggleHarnessItem($, id))} />
-    ) : section.id === 'harness-servers' ? (
-      <ServerList kit={kit} servers={harness.servers} openId={harness.open} onToggle={id => quietly(() => toggleHarnessItem($, id))} />
-    ) : kind === 'instruction' ? (
-      <InstructionList kit={kit} items={items} openId={harness.open} copiedId={harness.copied} actions={actions} onToggle={id => quietly(() => toggleHarnessItem($, id))} />
-    ) : (
-      <ItemList kit={kit} items={items} openId={harness.open} copiedId={harness.copied} actions={actions} />
-    )
 
     return (
       <Box key={`harness-group:${section.id}`} flexDirection="column" gap={listGap(kit)}>
         <SectionHeader kit={kit} id={section.id} title={section.title} count={count} isOpen={isOpen(section.id)} onToggle={toggle(section.id)} />
-        {body}
+        {isOpen(section.id) && contentOf(section.id, items)}
+        {isOpen(section.id) && section.id === 'harness-hooks' && <HooksNote kit={kit} />}
       </Box>
     )
   })
@@ -205,12 +241,70 @@ function More(props: { kit: Kit; count: number }) {
   )
 }
 
-function Empty(props: { kit: Kit }) {
+// How far a folder's list stands in on a desktop, in digit widths: its rows' names start under the folder's title.
+const FOLDER_INDENT = 6
+
+// A section's folders, one under the other, as the tree view draws a folder: ▸ or ▾, the folder icon, its title and how
+// many it holds, then its list a step in. A section with nothing of this project's own says so in that folder's place,
+// since what is the project's is the first thing the folders are there to tell (FR-HARN-12).
+function FolderList(props: { kit: Kit; folders: Folder[] }) {
+  const { Box, Text } = props.kit
+  const { kit, folders } = props
+
+  if (folders.length === 0) {
+    return (
+      <Text size="footnote" dimColor>
+        None.
+      </Text>
+    )
+  }
+
+  return (
+    <Box flexDirection="column">
+      {!folders.some(folder => folder.isOwn) && (
+        <Box flexDirection="row" alignItems="center" height={kit.isDesktop ? ROW_HEIGHT : undefined} paddingLeft={kit.isDesktop ? 1 : undefined}>
+          <Text size="footnote" dimColor>
+            None from this project.
+          </Text>
+        </Box>
+      )}
+      {folders.map(folder => (
+        <Box key={`harness-folder:${folder.id}`} flexDirection="column">
+          <PressRow
+            kit={kit}
+            id={`toggle:${folder.id}`}
+            row={`harness-folder-line:${folder.id}`}
+            name={folder.isOpen ? folder.title : `${folder.title}, closed`}
+            onPress={folder.onToggle}
+          >
+            <LeadIcon kit={kit} paths={folder.isOpen ? ICON.chevronDown : ICON.chevronRight} alt={folder.isOpen ? 'Open' : 'Closed'}>
+              <Text dimColor>{folder.isOpen ? '▾' : '▸'}</Text>
+            </LeadIcon>
+            <Icon kit={kit} paths={ICON.folder} alt="Folder" />
+            <Box flexShrink={1}>
+              <Text wrap="truncate-end">{folder.title}</Text>
+            </Box>
+            <Text size="footnote" dimColor>
+              {String(folder.count)}
+            </Text>
+          </PressRow>
+          {folder.list && (
+            <Box flexDirection="column" paddingLeft={kit.isDesktop ? FOLDER_INDENT : 2} paddingBottom={kit.isDesktop ? 'xs' : undefined}>
+              {folder.list}
+            </Box>
+          )}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+function HooksNote(props: { kit: Kit }) {
   const { Text } = props.kit
 
   return (
     <Text size="footnote" dimColor>
-      None.
+      {PLUGIN_HOOKS_NOTE}
     </Text>
   )
 }
@@ -239,10 +333,11 @@ function Tokens(props: { kit: Kit; tokens: number | null }) {
   )
 }
 
-// What a row says at its right: where the item comes from, its state, or that it is not loaded. It keeps its width, so
-// a long name gives way to it and not the other way round.
-function RowLabel(props: { kit: Kit; label: { text: string; tone: Tone } }) {
+// What a row says at its right: its state, or that it is not loaded. It keeps its width, so a long name gives way to it
+// and not the other way round.
+function RowLabel(props: { kit: Kit; label: Label | null }) {
   const { Box, Text } = props.kit
+  if (!props.label) return null
 
   return (
     <Box flexShrink={0}>
@@ -271,7 +366,7 @@ function Row(props: {
   kit: Kit
   id: string
   name: string
-  label: { text: string; tone: Tone }
+  label: Label | null
   tokens: number | null
   isOpen: boolean
   onToggle: OnPress
@@ -307,7 +402,7 @@ function TwoLineRow(props: {
   button: string
   name: string
   matcher?: string
-  label: { text: string; tone: Tone }
+  label: Label | null
   detail: string
   isDetailMono?: boolean
   isOpen: boolean
@@ -412,7 +507,6 @@ function ItemDetails(props: { kit: Kit; item: HarnessItem; isCopied: boolean; ac
 
 function ItemList(props: { kit: Kit; items: HarnessItem[]; openId: string | null; copiedId: string | null; actions: ItemActions }) {
   const { Box } = props.kit
-  if (props.items.length === 0) return <Empty kit={props.kit} />
 
   return (
     <Box flexDirection="column">
@@ -448,7 +542,6 @@ function InstructionList(props: {
   const { Box, Text } = props.kit
   const own = props.items.filter(one => one.source !== 'auto')
   const auto = props.items.filter(one => one.source === 'auto')
-  if (props.items.length === 0) return <Empty kit={props.kit} />
   const autoTokens = auto.reduce((sum, one) => sum + (one.tokens ?? 0), 0)
 
   return (
@@ -459,7 +552,7 @@ function InstructionList(props: {
           kit={props.kit}
           id={AUTO_ID}
           name={`Auto memory · ${auto.length} ${auto.length === 1 ? 'file' : 'files'}`}
-          label={{ text: 'Auto memory', tone: 'dim' }}
+          label={null}
           tokens={autoTokens}
           isOpen={props.openId === AUTO_ID}
           onToggle={props.onToggle(AUTO_ID)}
@@ -486,13 +579,12 @@ function InstructionList(props: {
   )
 }
 
-// CLAUDE CODE HOOKS: two lines a hook, then why plugin hooks are missing (FR-HARN-4).
+// CLAUDE CODE HOOKS: two lines a hook (FR-HARN-4).
 function HookList(props: { kit: Kit; hooks: HarnessHook[]; openId: string | null; onToggle: (id: string) => OnPress }) {
   const { Box, Text } = props.kit
 
   return (
     <Box flexDirection="column" gap="sm">
-      {props.hooks.length === 0 && <Empty kit={props.kit} />}
       {props.hooks.slice(0, LIST_LIMIT).map(hook => {
         const id = `hook:${hook.id}`
 
@@ -503,7 +595,7 @@ function HookList(props: { kit: Kit; hooks: HarnessHook[]; openId: string | null
             button={`harness-hook:${hook.id}`}
             name={hook.event}
             matcher={hook.matcher}
-            label={{ text: HOOK_SOURCE_LABEL[hook.source], tone: 'dim' }}
+            label={hook.source === 'local' ? { text: sourceLabel('local', null), tone: 'dim' } : null}
             detail={hook.command}
             isDetailMono
             isOpen={props.openId === id}
@@ -521,9 +613,6 @@ function HookList(props: { kit: Kit; hooks: HarnessHook[]; openId: string | null
         )
       })}
       <More kit={props.kit} count={props.hooks.length - LIST_LIMIT} />
-      <Text size="footnote" dimColor>
-        {PLUGIN_HOOKS_NOTE}
-      </Text>
     </Box>
   )
 }
@@ -533,14 +622,13 @@ function toneProps(tone: Tone): { color?: 'success' | 'warning'; dimColor?: bool
 }
 
 // PLUGINS: name and state, what it provides; open, the names of its skills, commands and agents (FR-HARN-4).
-function PluginList(props: { kit: Kit; plugins: HarnessPlugin[]; items: HarnessItem[]; openId: string | null; onToggle: (id: string) => OnPress }) {
+function PluginList(props: { kit: Kit; plugins: Placed<HarnessPlugin>[]; items: HarnessItem[]; openId: string | null; onToggle: (id: string) => OnPress }) {
   const { Box, Text } = props.kit
-  if (props.plugins.length === 0) return <Empty kit={props.kit} />
 
   return (
     <Box flexDirection="column" gap="sm">
-      {props.plugins.slice(0, LIST_LIMIT).map((plugin, index) => {
-        const id = `plugin:${index}`
+      {props.plugins.slice(0, LIST_LIMIT).map(plugin => {
+        const id = `plugin:${plugin.at}`
         const state = PLUGIN_STATE[plugin.state] ?? { text: plugin.state, tone: 'dim' as const }
         const own = props.items.filter(one => one.source === 'plugin' && one.plugin === plugin.name)
 
@@ -548,7 +636,7 @@ function PluginList(props: { kit: Kit; plugins: HarnessPlugin[]; items: HarnessI
           <TwoLineRow
             kit={props.kit}
             id={id}
-            button={`harness-plugin:${index}`}
+            button={`harness-plugin:${plugin.at}`}
             name={plugin.name}
             label={state}
             detail={pluginDetail(plugin)}
@@ -572,21 +660,20 @@ function PluginList(props: { kit: Kit; plugins: HarnessPlugin[]; items: HarnessI
 }
 
 // MCP SERVERS: name and state, tools and tokens; open, each tool, deferred ones dimmed (FR-HARN-4).
-function ServerList(props: { kit: Kit; servers: HarnessServer[]; openId: string | null; onToggle: (id: string) => OnPress }) {
+function ServerList(props: { kit: Kit; servers: Placed<HarnessServer>[]; openId: string | null; onToggle: (id: string) => OnPress }) {
   const { Box, Text } = props.kit
-  if (props.servers.length === 0) return <Empty kit={props.kit} />
 
   return (
     <Box flexDirection="column" gap="sm">
-      {props.servers.slice(0, LIST_LIMIT).map((server, index) => {
-        const id = `server:${index}`
+      {props.servers.slice(0, LIST_LIMIT).map(server => {
+        const id = `server:${server.at}`
         const state = SERVER_STATE[server.state] ?? { text: server.state, tone: 'dim' as const }
 
         return (
           <TwoLineRow
             kit={props.kit}
             id={id}
-            button={`harness-server:${index}`}
+            button={`harness-server:${server.at}`}
             name={server.name}
             label={state}
             detail={serverDetail(server)}

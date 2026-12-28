@@ -1,7 +1,7 @@
 // The ⋯ menu: remote and stash commands, Save checkpoint among them, Branches…, the list or tree view and Create config
 // file; the branch commands under Branches…; and the inline form a command opens (FR-MENU-*).
 import type { MoreMenu as MoreGroup, PaneUi, Prompt, Repo } from '../../../types'
-import { PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
+import { NO_BRANCH_TO_PUSH, PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
 import { branchOptions, defaultBase, pickerOptions } from '../../helpers/branches'
 import type { BranchOption, Kit, OnPress, StashMode } from '../../types'
 import { MenuCard, type MenuEntry } from '../common'
@@ -68,12 +68,16 @@ function MainCommands(props: Props) {
   const latest = repo.stashes[0]?.ref
   const noStash = actions.tell('There are no stashes yet.')
   const noUpstream = actions.tell('This branch has no upstream yet: publish it first.')
+  const isDetached = repo.branch === 'detached HEAD'
+  const unlessDetached = (press: OnPress) => (isDetached ? actions.tell(NO_BRANCH_TO_PUSH) : press)
   const hasStaged = repo.staged.length > 0
   const stashPrompt = (mode: StashMode) => actions.openPrompt({ kind: 'stash', text: '', choice: mode })
   const remote: MenuEntry[] = [
     { id: 'menu-pull', label: 'Pull', hotkey: 'l', isBlocked: !repo.upstream, onPress: repo.upstream ? actions.pull : noUpstream },
-    { id: 'menu-push', label: 'Push', hotkey: 'p', onPress: actions.push },
-    ...(props.canPushWithoutHooks ? [{ id: 'menu-push-no-hooks', label: 'Push without hooks', onPress: actions.pushNoHooks }] : []),
+    { id: 'menu-push', label: 'Push', hotkey: 'p', isBlocked: isDetached, onPress: unlessDetached(actions.push) },
+    ...(props.canPushWithoutHooks
+      ? [{ id: 'menu-push-no-hooks', label: 'Push without hooks', isBlocked: isDetached, onPress: unlessDetached(actions.pushNoHooks) }]
+      : []),
     { id: 'menu-fetch', label: 'Fetch', hotkey: 'f', onPress: actions.fetch },
     {
       id: 'remote-pull-rebase',

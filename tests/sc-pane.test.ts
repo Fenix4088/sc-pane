@@ -26,7 +26,7 @@ import {
 import { DEFAULT_SETTINGS, parseConfig, resolveSettings } from '../hooks/helpers/config'
 import { diffArgs, diffBody, diffOrder, diffSideNow } from '../hooks/helpers/diff'
 import { gitBinFrom, hookCommands, hookLaunch, lintStagedRules, outputLines, prePushLine } from '../hooks/helpers/gitHooks'
-import { buildHarness, fileBody, formatTokens, frontmatterOf, harnessSummary, hooksFromSettings, type HarnessInput } from '../hooks/helpers/harness'
+import { buildHarness, fileBody, foldersOf, formatTokens, frontmatterOf, harnessSummary, hooksFromSettings, type HarnessInput, itemPlace, placeOf } from '../hooks/helpers/harness'
 import { continuingCells, laneCells, lanesBelow, layoutLanes } from '../hooks/helpers/lanes'
 import {
   abortedText,
@@ -622,6 +622,74 @@ test('FR-STA-1 FR-MENU-1 the ⋯ menu floats over the content on desktop and sta
   }
 })
 
+test('FR-STA-1 a staged stash that git could not finish leaves nothing in the list, and the refusals name what to press', async ($, on) => {
+  configFiles(on)
+  const calls: Call[] = []
+  const MIXED = status('+0 -0', ['1 MM N... 100644 100644 100644 aaa bbb src/app.js', '1 M. N... 100644 100644 100644 aaa bbb README.md'])
+  let statusText = MIXED
+  // The commit refs/stash points at before and after the push, the tree that commit holds, and git's own words.
+  let entry = { before: 'old1111', after: 'new2222', tree: 'tree333' }
+  let stderr = ''
+  on('process.run', async (_$, e) => {
+    const [, command, ...rest] = e.argv
+    const hasPushed = ran(calls, 'stash').some(args => args[0] === 'push')
+    if (command === 'rev-parse' && rest.includes('refs/stash')) return ok(`${hasPushed ? entry.after : entry.before}\n`)
+    if (command === 'rev-parse' && rest[0]?.endsWith('^{tree}')) return ok(`${entry.tree}\n`)
+    if (command === 'write-tree') return ok('tree333\n')
+    if (command === 'stash' && rest[0] === 'push') {
+      calls.push({ argv: e.argv })
+      return fail(stderr)
+    }
+
+    return fakeGit(calls, () => statusText)(_$, e)
+  })
+
+  const OVERLAP = 'error: patch failed: src/app.js:7\nerror: src/app.js: patch does not apply\nCannot remove worktree changes'
+  const SAID = "Git can't stash only what is staged: src/app.js also has unstaged changes too close to the staged ones. Stage or discard those first."
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const stashStaged = async () => {
+      calls.length = 0
+      await ui.press({ key: 'refresh' })
+      await ui.press({ key: 'more' })
+      await ui.press({ key: 'stash-staged' })
+      await ui.press({ key: 'prompt-go' })
+
+      return ran(calls, 'stash').filter(args => args[0] === 'drop')
+    }
+
+    statusText = MIXED
+    stderr = OVERLAP
+    entry = { before: 'old1111', after: 'new2222', tree: 'tree333' }
+    expect(await stashStaged()).toEqual([['drop', 'stash@{0}']])
+    expect(await ui.find({ text: SAID })).toBeDefined()
+
+    // The first stash of all: there was no entry before.
+    entry = { before: '', after: 'new2222', tree: 'tree333' }
+    expect(await stashStaged()).toEqual([['drop', 'stash@{0}']])
+
+    // Nothing new, or an entry that holds something else, is not the pane's to drop.
+    entry = { before: 'old1111', after: 'old1111', tree: 'tree333' }
+    expect(await stashStaged()).toEqual([])
+    entry = { before: 'old1111', after: 'new2222', tree: 'tree999' }
+    expect(await stashStaged()).toEqual([])
+
+    // Any other failure keeps git's words.
+    stderr = 'fatal: unable to write new index file'
+    expect(await stashStaged()).toEqual([])
+    expect(await ui.find({ text: 'fatal: unable to write new index file' })).toBeDefined()
+
+    statusText = status('+0 -0', ['? notes/new file.md'])
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'more' })
+    await ui.press({ key: 'stash-push' })
+    await ui.press({ key: 'prompt-go' })
+    expect(await ui.find({ text: 'Only new files changed: use Stash all changes.' })).toBeDefined()
+
+    await ui.unmount()
+  }
+})
+
 test('FR-STA-3 the Stashes section applies, pops, and drops only after confirming', async ($, on) => {
   configFiles(on)
   const calls: Call[] = []
@@ -1138,6 +1206,7 @@ test('NFR-16 FR-HARN-4 FR-HARN-5 a hook, plugin or server row lights as one, and
       ['servers', 'server:0', 'harness-server:0', undefined, / · /],
     ] as const) {
       await ui.press({ key: `toggle:harness-${section}` })
+      if (section !== 'hooks') await ui.press({ key: `toggle:harness-${section}:user` })
       const boxOf = async (key: string) => nodesOf(await ui.drawn()).find(node => node.type === 'Box' && node.props?.key === `${key}:${id}`)
       const textsIn = (tree: unknown) => nodesOf(tree).filter(node => node.type === 'Text')
       const isDetail = (node: DrawnNode) => detail.test((node.children ?? []).join(''))
@@ -1162,6 +1231,7 @@ test('NFR-16 FR-HARN-4 FR-HARN-5 a hook, plugin or server row lights as one, and
       expect(textsIn(open).filter(isDetail).map(node => node.props?.wrap)).toEqual([undefined])
       if (surface === 'desktop') expect(open?.props).toMatchObject({ ...ROUNDED, backgroundColor: TINT.selected })
       await ui.press({ key: button })
+      if (section !== 'hooks') await ui.press({ key: `toggle:harness-${section}:user` })
       await ui.press({ key: `toggle:harness-${section}` })
     }
 
@@ -1274,6 +1344,93 @@ test('FR-REM-4 sync pulls first, then pushes what is still ahead', async ($, on)
   await ui.press({ key: 'dismiss' })
   expect(await ui.find({ text: /^Pushed / })).toBeUndefined()
   await ui.unmount()
+})
+
+test('FR-REM-5 FR-BOP-6 a pull and a merge say what they brought in, not the last line git printed', async ($, on) => {
+  configFiles(on)
+  const calls: Call[] = []
+  let ab = '+0 -3'
+  let count = '3'
+  on('process.run', async (_$, e) => {
+    const [, command] = e.argv
+    if (command === 'pull' || command === 'merge') {
+      calls.push({ argv: e.argv })
+      return ok('Updating 03d7707..d0b5063\nFast-forward\n docs/print.md | 1 +\n create mode 100644 docs/print.md\n')
+    }
+    if (command === 'rev-list') {
+      calls.push({ argv: e.argv })
+      return count ? ok(`${count}\n`) : fail('fatal: bad revision')
+    }
+
+    return fakeGit(calls, () => status(ab, []))(_$, e)
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const says = async (key: string, found: string, text: string, sync = '+0 -3') => {
+      ab = sync
+      count = found
+      calls.length = 0
+      await ui.press({ key: 'refresh' })
+      if (key === 'branch-merge') {
+        await openBranchCommands(ui)
+        await ui.press({ key })
+        await ui.press({ key: 'prompt-go' })
+      } else {
+        await ui.press({ key: 'more' })
+        await ui.press({ key })
+      }
+      expect(await ui.find({ text })).toBeDefined()
+      expect(await ui.find({ text: /create mode/ })).toBeUndefined()
+    }
+
+    await says('menu-pull', '3', 'Pulled 3 commits.')
+    expect(ran(calls, 'rev-list')).toEqual([['--count', 'abc1234..@{u}']])
+    await says('menu-pull', '1', 'Pulled 1 commit.')
+    await says('menu-pull', '0', 'Already up to date.')
+    await says('menu-pull', '', 'Pulled.')
+    await says('remote-pull-rebase', '3', 'Pulled 3 commits and rebased.', '+2 -3')
+    // Nothing of your own, so nothing was rebased.
+    await says('remote-pull-rebase', '3', 'Pulled 3 commits.')
+
+    await says('branch-merge', '2', 'Merged main into feature/scm.')
+    expect(ran(calls, 'rev-list')).toEqual([['--count', 'abc1234..main']])
+    await says('branch-merge', '0', 'Already up to date.')
+    await says('branch-merge', '', 'Merged main into feature/scm.')
+
+    await ui.unmount()
+  }
+})
+
+test('FR-REM-6 FR-MENU-3 with no branch checked out nothing is pushed, and nothing is committed to be pushed', async ($, on) => {
+  configFiles(on, { ...HUSKY })
+  const calls: Call[] = []
+  const DETACHED = ['# branch.oid 1111111111111111111111111111111111111111', '# branch.head (detached)', ...CHANGED, ''].join('\0')
+  on('process.run', fakeGit(calls, () => DETACHED, { hooksPath: '.husky/_' }))
+
+  for (const surface of SURFACES) {
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    // A dimmed command says why and leaves the menu open.
+    await ui.press({ key: 'more' })
+    for (const key of ['menu-push', 'menu-push-no-hooks']) {
+      expect([key, (await ui.find({ key }))?.props.dimColor]).toEqual([key, true])
+      await ui.press({ key })
+      expect(await ui.find({ text: 'No branch is checked out to push.' })).toBeDefined()
+      await ui.press({ key: 'dismiss' })
+    }
+
+    await ui.input({ key: 'message', text: 'docs: add a note', kind: 'change' })
+    await ui.press({ key: 'commit-menu' })
+    await ui.press({ key: 'commit-push' })
+    expect(await ui.find({ text: 'No branch is checked out to push.' })).toBeDefined()
+    expect(ran(calls, 'commit')).toEqual([])
+    expect(ran(calls, 'push')).toEqual([])
+    expect(hookCalls(calls)).toEqual([])
+
+    await ui.unmount()
+  }
 })
 
 test('FR-CHG-5 FR-BR-4 a clean, synced tree shows the empty state, Fetch, Pull and Push, and dims commit', async ($, on) => {
@@ -1436,11 +1593,15 @@ test('FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent one
     await ui.select({ key: 'branch', value: 'more' })
     expect(ran(calls, 'switch')).toEqual([])
     await ui.input({ key: 'branch-filter', text: 'TICKET-18', kind: 'change' })
-    const found = (await ui.find({ key: 'branch-search' }))?.props.options as { value: string }[]
+    const search = async () => (await ui.find({ key: 'branch-search' }))?.props.options as { value: string; label: string }[]
+    const found = await search()
     expect(found.map(option => option.value)).toEqual([
       'pick',
       ...Array.from({ length: 10 }, (_, i) => `remote:origin/bugfix/TICKET-${180 + i}`),
     ])
+    expect(found[0]?.label).toBe('10 matches: pick one')
+    await ui.input({ key: 'branch-filter', text: 'TICKET-185', kind: 'change' })
+    expect((await search())[0]?.label).toBe('1 match: pick one')
 
     await ui.select({ key: 'branch-search', value: 'remote:origin/bugfix/TICKET-185' })
     expect(ran(calls, 'switch')).toEqual([['--track', 'origin/bugfix/TICKET-185']])
@@ -2457,6 +2618,84 @@ test('FR-HARN-2 FR-HARN-4 the harness matches what the session loaded to the fil
   expect(fileBody('one\ntwo\nthree\n', 9)).toEqual({ text: 'one\ntwo', lines: 2, isCut: true })
 })
 
+test('FR-HARN-2 a command that the session lists as a skill shows once, under Commands, as loaded', () => {
+  // Claude Code 2.1.358 lists a project's own commands as skills of the project's (seen with /context, 28 December 2026).
+  const command = (name: string, scope: 'project' | 'user' = 'project') =>
+    ({ kind: 'command', scope, name, path: `${scope === 'project' ? WORK : HOME}/.claude/commands/${name.replace(':', '/')}.md`, description: `About ${name}` }) as const
+  const skill = (name: string, source: string, tokens: number) => ({ name, source, tokens })
+  const change: Partial<HarnessInput> = {
+    breakdown: {
+      ...harnessInput().breakdown!,
+      skills: [skill('docs:check', 'projectSettings', 18), skill('tidy', 'userSettings', 12), skill('both', 'projectSettings', 30), skill('run', 'built-in', 120)],
+    },
+    commands: ['docs:check', 'tidy', 'both', 'run'].map(name => ({ name, description: '', source: 'user' })),
+    disk: [
+      command('docs:check'),
+      command('tidy', 'user'),
+      // A skill and a command of one name: the skill is the one listed.
+      { kind: 'skill', scope: 'project', name: 'both', path: `${WORK}/.claude/skills/both/SKILL.md`, description: '' },
+      command('both'),
+      // Claude Code's own skill of that name says nothing about the project's file.
+      command('run'),
+      command('unlisted'),
+    ],
+    agentsMd: null,
+  }
+  const shown = (input: HarnessInput, kind: string) =>
+    buildHarness(input).items.filter(one => one.kind === kind).map(one => `${one.name} ${one.source} ${one.isLoaded ? one.tokens : 'not loaded'}`)
+  expect(shown(harnessInput(change), 'skill')).toEqual(['both project 30'])
+  expect(shown(harnessInput(change), 'command')).toEqual(['/docs:check project 18', '/tidy user 12', '/both project not loaded', '/run project not loaded', '/unlisted project not loaded'])
+
+  const check = buildHarness(harnessInput(change)).items.find(one => one.name === '/docs:check')
+  expect(check).toMatchObject({ id: 'command:project::docs:check', path: `${WORK}/.claude/commands/docs/check.md`, description: 'About docs:check', reason: null })
+  expect(harnessSummary(buildHarness(harnessInput(change))).summary).toMatch(/^● 1 skill · 2 commands · /)
+  // With no command list these two still count as loaded, and the other files are marked neither way.
+  const unread = buildHarness(harnessInput({ ...change, commands: null })).items.filter(one => one.kind === 'command')
+  expect(unread.map(one => [one.name, one.isLoaded])).toEqual([['/both', null], ['/docs:check', true], ['/run', null], ['/unlisted', null], ['/tidy', true]])
+})
+
+test('FR-HARN-12 a section is split by where its items come from, this project first and each plugin apart', () => {
+  const skill = (name: string, source: string, pluginName?: string) => ({ name, source, pluginName, tokens: 100 })
+  const { items } = buildHarness(
+    harnessInput({
+      breakdown: {
+        ...harnessInput().breakdown!,
+        skills: [
+          skill('opensky-core:uncanny', 'plugin', 'opensky-core'),
+          skill('anthropic-skills:pdf', 'plugin', 'anthropic-skills'),
+          skill('house-rules', 'policySettings'),
+          skill('grilling', 'syncedSkills'),
+          skill('find-skills', 'userSettings'),
+          skill('release-notes', 'projectSettings'),
+          skill('opensky-core:drawio', 'plugin', 'opensky-core'),
+        ],
+      },
+    }),
+  )
+  const shape = (kind: string) => foldersOf(items.filter(one => one.kind === kind), itemPlace).map(folder => [folder.id, folder.title, folder.entries.map(one => one.name).join(' ')])
+  expect(shape('skill')).toEqual([
+    // A skill of the project's that is not loaded stands with the project's others, after them.
+    ['project', 'This project', 'release-notes vercel-react-best-practices'],
+    ['user', 'All your projects', 'find-skills'],
+    ['account', 'From claude.ai', 'grilling'],
+    ['managed', 'Managed by your organisation', 'house-rules'],
+    ['plugin:anthropic-skills', 'Plugin: anthropic-skills', 'pdf'],
+    ['plugin:opensky-core', 'Plugin: opensky-core', 'drawio uncanny'],
+  ])
+  expect(shape('agent').map(([id]) => id)).toEqual(['project', 'user'])
+  // Claude's memory of the project applies to it alone.
+  expect(shape('instruction')).toEqual([['project', 'This project', 'CLAUDE.md ~/.claude/projects/app/memory/MEMORY.md AGENTS.md']])
+
+  // Hooks by settings file, plugins and MCP servers by the engine's own scope words.
+  const titles = (words: string[]) => words.map(word => placeOf(word).title)
+  expect(titles(['project', 'local', 'user', 'policy'])).toEqual(['This project', 'This project', 'All your projects', 'Managed by your organisation'])
+  expect(titles(['synced', 'managed', 'builtin', 'session'])).toEqual(['From claude.ai', 'Managed by your organisation', 'Built into Claude Code', 'This session only'])
+  expect(titles(['claudeai', 'enterprise', 'dynamic', 'plugin'])).toEqual(['From claude.ai', 'Managed by your organisation', 'This session only', 'From plugins'])
+  // A word the engine adds later keeps a folder of its own, after the known ones.
+  expect(foldersOf(['planet', 'user', 'project', 'constructor'], placeOf).map(folder => folder.title)).toEqual(['This project', 'All your projects', 'constructor', 'planet'])
+  expect(foldersOf([], placeOf)).toEqual([])
+})
+
 test('FR-HARN-3 FR-HARN-4 the summary leaves out zero counts and warns; hooks come from each settings file', () => {
   const hooks = hooksFromSettings(
     { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: './guard.sh', timeout: 30 }] }], Stop: [{ hooks: [{ type: 'prompt' }] }] } },
@@ -2482,12 +2721,12 @@ test('FR-HARN-3 FR-HARN-4 the summary leaves out zero counts and warns; hooks co
   expect(harnessSummary({ ...nothingOwn, hasBreakdown: false }).note).toMatch(/^Claude Code didn't say what it loaded/)
 })
 
-type HarnessFake = { refuseLink?: boolean; copied: string[]; copies: [string, string][]; runs: string[][] }
+type HarnessFake = { refuseLink?: boolean; copied: string[]; copies: [string, string][]; runs: string[][]; input?: Partial<HarnessInput> }
 
 // The engine calls the Harness tab reads (FR-HARN-2), answered as a session outside any git repository would.
 function harnessEngine(on: On, fake: HarnessFake) {
   configFiles(on, HARNESS_FILES)
-  const input = harnessInput()
+  const input = harnessInput(fake.input)
   on('session.cwd', async () => ({ value: WORK }))
   on('session.usage', async () => ({
     value: {
@@ -2562,8 +2801,11 @@ test('FR-HARN-1 FR-HARN-5 FR-HARN-8 FR-HARN-9 outside a git repo the Harness tab
 
     await ui.press({ key: 'toggle:harness-skills' })
     expect((await ui.find({ key: 'toggle:harness-skills' }))?.props.label).toBe('SKILLS')
+    // This project's folder is open, the others closed (FR-HARN-12).
+    expect(await ui.find({ key: 'harness-item:skill:project::vercel-react-best-practices' })).toBeDefined()
+    expect(await ui.find({ key: 'harness-item:skill:account::grilling' })).toBeUndefined()
+    await ui.press({ key: 'toggle:harness-skills:account' })
     expect(await ui.find({ key: 'harness-item:skill:account::grilling' })).toBeDefined()
-    expect(await ui.find({ text: /^Plugin: opensky-core$/ })).toBeDefined()
     expect(await ui.find({ text: /^Not loaded$/ })).toBeDefined()
     // On a desktop the tokens have a column of their own, kept, empty, by a row with none; a label is never broken.
     const lines = nodesOf(await ui.drawn()).filter(node => node.type === 'Box' && /^harness-line:skill:/.test(node.props?.key ?? ''))
@@ -2581,6 +2823,7 @@ test('FR-HARN-1 FR-HARN-5 FR-HARN-8 FR-HARN-9 outside a git repo the Harness tab
     // Pressing the row again closes it.
     await ui.press({ key: 'harness-item:skill:project::vercel-react-best-practices' })
     expect(await ui.find({ key: 'harness-link' })).toBeUndefined()
+    await ui.press({ key: 'toggle:harness-skills:account' })
     await ui.press({ key: 'toggle:harness-skills' })
     // Pane state outlives a mount: the next surface starts on Source Control again.
     await ui.press({ key: 'tab-changes' })
@@ -2602,6 +2845,113 @@ test('FR-HARN-1 FR-HARN-5 FR-HARN-8 FR-HARN-9 outside a git repo the Harness tab
   expect(await ui.find({ text: /^Loads next session$/ })).toBeDefined()
   expect(await ui.find({ text: /^1 skill on disk is not loaded\.$/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('FR-HARN-12 NFR-16 every Harness section opens to folders: this project open, the rest closed, each lit as one row', async ($, on) => {
+  const skills = [
+    { name: 'release-notes', source: 'projectSettings', tokens: 30 },
+    { name: 'find-skills', source: 'userSettings', tokens: 70 },
+    { name: 'opensky-core:uncanny', source: 'plugin', pluginName: 'opensky-core', tokens: 320 },
+  ]
+  harnessEngine(on, {
+    copied: [],
+    copies: [],
+    runs: [],
+    input: {
+      breakdown: { ...harnessInput().breakdown!, skills },
+      plugins: [
+        { name: 'opensky-core', scope: 'synced', state: 'enabled' },
+        { name: 'team-tools', scope: 'project', state: 'enabled' },
+      ],
+    },
+  })
+  await openHarness($)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab-harness' })
+    const nodes = async (type: string) => nodesOf(await ui.drawn()).filter(node => node.type === type)
+    const wordsIn = (tree: unknown) => nodesOf(tree).filter(node => node.type === 'Text').map(node => (node.children ?? []).join(''))
+    const foldersIn = async (section: string) =>
+      (await nodes('Box'))
+        .filter(node => (node.props?.key ?? '').startsWith(`harness-folder-line:${section}:`))
+        .map(node => wordsIn(node).filter(word => word !== '▸' && word !== '▾').join(' '))
+
+    await ui.press({ key: 'toggle:harness-skills' })
+    expect(await foldersIn('harness-skills')).toEqual(['This project 2', 'All your projects 1', 'Plugin: opensky-core 1'])
+    expect(await ui.find({ key: 'harness-item:skill:project::release-notes' })).toBeDefined()
+    expect(await ui.find({ key: 'harness-item:skill:user::find-skills' })).toBeUndefined()
+    // The folder says where its rows come from, so they don't.
+    expect(await ui.find({ text: /^Project$/ })).toBeUndefined()
+
+    const line = (await nodes('Box')).find(node => node.props?.key === 'harness-folder-line:harness-skills:user')
+    expect(nodesOf(line).filter(node => node.type === 'Button').map(node => node.props?.key)).toEqual(['toggle:harness-skills:user'])
+    if (surface === 'desktop') {
+      expect(line?.props?.height).toBe(1.4)
+      expect((await ui.find({ key: 'toggle:harness-skills:user' }))?.props.label).toBe('All your projects, closed')
+    } else {
+      expect(wordsIn(line)[0]).toBe('▸')
+    }
+
+    // Each folder turns on its own, and stays as it was left while its section is closed.
+    await ui.press({ key: 'toggle:harness-skills:user' })
+    await ui.press({ key: 'toggle:harness-skills:project' })
+    await ui.press({ key: 'toggle:harness-skills' })
+    expect(await foldersIn('harness-skills')).toEqual([])
+    await ui.press({ key: 'toggle:harness-skills' })
+    expect(await ui.find({ key: 'harness-item:skill:user::find-skills' })).toBeDefined()
+    expect(await ui.find({ key: 'harness-item:skill:project::release-notes' })).toBeUndefined()
+    await ui.press({ key: 'toggle:harness-skills:user' })
+    await ui.press({ key: 'toggle:harness-skills:project' })
+    await ui.press({ key: 'toggle:harness-skills' })
+
+    // Hooks, plugins and servers too. A plugin keeps the key of its place in the whole list.
+    await ui.press({ key: 'toggle:harness-hooks' })
+    expect(await foldersIn('harness-hooks')).toEqual(['This project 1'])
+    await ui.press({ key: 'toggle:harness-hooks' })
+    await ui.press({ key: 'toggle:harness-plugins' })
+    expect(await foldersIn('harness-plugins')).toEqual(['This project 1', 'From claude.ai 1'])
+    expect(await ui.find({ key: 'harness-plugin:1' })).toBeDefined()
+    expect(await ui.find({ key: 'harness-plugin:0' })).toBeUndefined()
+    await ui.press({ key: 'toggle:harness-plugins' })
+
+    // Nothing of the project's own is said in the folder's place, and an empty section is None.
+    await ui.press({ key: 'toggle:harness-servers' })
+    expect(await foldersIn('harness-servers')).toEqual(['All your projects 2'])
+    expect(await ui.find({ text: 'None from this project.' })).toBeDefined()
+    await ui.press({ key: 'toggle:harness-servers' })
+    await ui.press({ key: 'toggle:harness-agents' })
+    expect(await ui.find({ text: 'None.' })).toBeDefined()
+    expect(await ui.find({ text: 'None from this project.' })).toBeUndefined()
+    await ui.press({ key: 'toggle:harness-agents' })
+
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('BR-5 NFR-2 NFR-4 many plugins with long names and every folder open are accepted', async ($, on) => {
+  // 600 rows: the engine draws 100,000 characters of a pane, which about 800 rows reach.
+  const names = Array.from({ length: 12 }, (_, i) => `plugin-${i}${i === 3 ? `\u0007${'long-'.repeat(30)}` : ''}`)
+  const skills = names.flatMap(plugin => Array.from({ length: 60 }, (_, i) => ({ name: `${plugin}:skill-${i}`, source: 'plugin', pluginName: plugin, tokens: 100 })))
+  harnessEngine(on, { copied: [], copies: [], runs: [], input: { breakdown: { ...harnessInput().breakdown!, skills } } })
+  await openHarness($)
+
+  // Pane state outlives a mount, so the folders the first surface opens are open on the others.
+  for (const [index, surface] of (['desktop', 'terminal', 'vscode', 'mobile'] as const).entries()) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    if (index === 0) {
+      await ui.press({ key: 'tab-harness' })
+      await ui.press({ key: 'toggle:harness-skills' })
+      for (const name of names) await ui.press({ key: `toggle:harness-skills:plugin:${name}` })
+    }
+    const buttons = nodesOf(await ui.drawn()).filter(node => node.type === 'Button')
+    expect(buttons.filter(node => /^harness-item:skill:plugin:/.test(node.props?.key ?? ''))).toHaveLength(600)
+    expect(new Set(buttons.map(node => node.props?.key)).size).toBe(buttons.length)
+    // The last section is still drawn under them.
+    expect(await ui.find({ key: 'toggle:harness-servers' })).toBeDefined()
+    await ui.unmount()
+  }
 })
 
 test('FR-HARN-8 a refused link offers a copy, which copies the skill file by file after the question', async ($, on) => {
@@ -2652,12 +3002,14 @@ test('FR-HARN-6 FR-HARN-7 FR-HARN-11 View file draws the file, Copy path copies,
     expect(await ui.find({ key: 'harness-file-text' })).toBeUndefined()
 
     // A plugin's command: no path, so both buttons are dimmed and say why.
+    await ui.press({ key: 'toggle:harness-commands:plugin:sc-pane' })
     await ui.press({ key: 'harness-item:command:plugin:sc-pane:sc-pane' })
     expect((await ui.find({ key: 'harness-view' }))?.props.dimColor).toBe(true)
     await ui.press({ key: 'harness-view' })
     expect(await ui.find({ text: /^Claude Code doesn't tell the pane where a plugin's files are\.$/ })).toBeDefined()
     await ui.press({ key: 'dismiss' })
     await ui.press({ key: 'harness-item:command:plugin:sc-pane:sc-pane' })
+    await ui.press({ key: 'toggle:harness-commands:plugin:sc-pane' })
     await ui.press({ key: 'toggle:harness-commands' })
 
     // Hooks by settings file, with the note on plugin hooks; listing them runs none.
@@ -2668,7 +3020,9 @@ test('FR-HARN-6 FR-HARN-7 FR-HARN-11 View file draws the file, Copy path copies,
     await ui.press({ key: 'toggle:harness-hooks' })
 
     await ui.press({ key: 'toggle:harness-servers' })
+    await ui.press({ key: 'toggle:harness-servers:user' })
     expect(await ui.find({ text: /^Failed$/ })).toBeDefined()
+    await ui.press({ key: 'toggle:harness-servers:user' })
     await ui.press({ key: 'toggle:harness-servers' })
     await ui.press({ key: 'tab-changes' })
     await ui.unmount()
@@ -4149,6 +4503,13 @@ test('FR-CKP-4 FR-CKP-5 a checkpoint is named by the prompt, by hand, or by bran
   expect(promptName('Tidy\tup\u0007')).toBe('Before: Tidy up')
   expect(promptName('  ')).toBe('Before: a prompt with no text')
   expect(promptName('<task-notification>…', 'task-notification')).toBe('Before: a background task that finished')
+  // The desktop app's own notes come ahead of what was typed; a prompt about the tag keeps its words.
+  const note = '<system-reminder>\nAn MCP server did not start.\n</system-reminder>\n\n'
+  expect(promptName(`${note}Fix them`)).toBe('Before: Fix them')
+  expect(promptName(`${note}${note}\nFix them\nall`)).toBe('Before: Fix them')
+  expect(promptName(note)).toBe('Before: a prompt with no text')
+  expect(promptName('What is <system-reminder>x</system-reminder>?')).toBe('Before: What is <system-reminder>x</system-reminder>?')
+  expect(promptName('<system-reminder> is what?')).toBe('Before: <system-reminder> is what?')
   expect(chosenName(' Login works ', 'main', 0)).toBe('Login works')
   const at = new Date(2026, 11, 27, 14, 5).getTime()
   expect(chosenName('', 'main', at)).toBe('main, 27 Dec 14:05')

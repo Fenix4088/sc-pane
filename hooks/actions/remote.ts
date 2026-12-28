@@ -1,10 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Repo } from '../../types'
-import { NETWORK_TIMEOUT } from '../constants'
-import { git, gitOrThrow } from '../git'
+import { NETWORK_TIMEOUT, NO_BRANCH_TO_PUSH, UP_TO_DATE } from '../constants'
+import { broughtIn, git, gitOrThrow } from '../git'
 import { prePushLine } from '../helpers/gitHooks'
-import { lastLines, plural } from '../helpers/text'
+import { plural } from '../helpers/text'
 import { refresh, requireRepo, setNotice } from '../store'
 import { planHooks, runPlanned } from './gitHooks'
 import { stoppedOrFailed } from './operation'
@@ -37,9 +37,15 @@ async function runPrePush($: EngineInterface, repo: Repo, noHooks: boolean, publ
   })
 }
 
+// Detached, there is no branch to push, and git answers with advice on refspecs (FR-REM-6).
+export function requireBranch(repo: Repo) {
+  if (repo.branch === 'detached HEAD') throw new Error(NO_BRANCH_TO_PUSH)
+}
+
 // The `…Once` functions do the work and return the notice text, so commit-and-push can chain them. `noHooks` is
 // Push without hooks (FR-HOOK-5).
 export async function pushOnce($: EngineInterface, repo: Repo, noHooks = false): Promise<string> {
+  requireBranch(repo)
   const cwd = repo.root
   let args = ['push']
   let target = repo.upstream ?? ''
@@ -63,7 +69,11 @@ export async function pullOnce($: EngineInterface, repo: Repo, rebase = false): 
   const pulled = await git($, rebase ? ['pull', '--rebase'] : ['pull'], { cwd: repo.root, timeoutMs: NETWORK_TIMEOUT })
   if (pulled.exitCode !== 0) throw await stoppedOrFailed($, repo, pulled, rebase ? 'Pulling with rebase' : 'Pulling')
 
-  return lastLines(pulled.stdout, 1) || (rebase ? 'Pulled and rebased.' : 'Pulled.')
+  // Git's own last line is often about one file ("create mode 100644 …"), so the commits are counted instead.
+  const count = await broughtIn($, repo, '@{u}')
+  if (count === 0) return UP_TO_DATE
+
+  return `Pulled${count === null ? '' : ` ${plural(count, 'commit')}`}${rebase && repo.ahead > 0 ? ' and rebased' : ''}.`
 }
 
 // Pull first so the push is not refused, then push what is still ahead, as VS Code's Sync does.

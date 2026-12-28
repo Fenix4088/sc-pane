@@ -5,7 +5,7 @@ import { git, gitOrThrow } from '../git'
 import { lastLines } from '../helpers/text'
 import { readDraft, refresh, requireRepo, setDraft, setNotice } from '../store'
 import { planHooks, runCommitMsg, runPlanned } from './gitHooks'
-import { pushOnce } from './remote'
+import { pushOnce, requireBranch } from './remote'
 
 const EMPTY_DRAFT: Draft = { subject: '', body: '' }
 
@@ -81,6 +81,7 @@ export async function commitWithNotice($: EngineInterface, mode: CommitMode = 'a
 }
 
 export async function commitAndPush($: EngineInterface) {
+  requireBranch(await requireRepo($))
   // Any question about the repository file's hook folders comes before the commit, not between commit and push.
   await planHooks($, ['pre-commit', 'commit-msg', 'pre-push'], false)
   const committed = await commit($)

@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Repo } from '../../types'
-import { failure, git, gitOrThrow } from '../git'
-import { lastLines } from '../helpers/text'
+import { UP_TO_DATE } from '../constants'
+import { broughtIn, failure, git, gitOrThrow } from '../git'
 import { refresh, requireRepo, setNotice, setUi } from '../store'
 import { stoppedOrFailed } from './operation'
 
@@ -67,7 +67,7 @@ export async function mergeBranch($: EngineInterface, value: string) {
   const merged = await git($, ['merge', '--no-edit', name], { cwd: repo.root })
   if (merged.exitCode !== 0) throw await stoppedOrFailed($, repo, merged, `Merging ${name}`)
 
-  await setNotice($, 'ok', lastLines(merged.stdout, 1) || `Merged ${name} into ${repo.branch}.`)
+  await setNotice($, 'ok', (await broughtIn($, repo, name)) === 0 ? UP_TO_DATE : `Merged ${name} into ${repo.branch}.`)
   await refresh($)
 }
 

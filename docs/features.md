@@ -148,7 +148,7 @@ A **Stashes** section shows when you have any, with each one's message and age.
 |---|---|---|
 | **Stash all changes** | ⋯ menu | Stashes tracked and untracked files |
 | **Stash tracked changes** | ⋯ menu | Leaves untracked files alone |
-| **Stash staged only** | ⋯ menu | Needs git 2.35 or later |
+| **Stash staged only** | ⋯ menu | Needs git 2.35 or later. Git can't do it when a file also has unstaged changes close to the staged ones; the pane names the file |
 | **Apply latest stash**, **Pop latest stash** | ⋯ menu | Restore the newest stash; Pop also removes it from the list |
 | **Apply**, **Pop**, **Drop** | A stash's row | The same for that stash; Drop deletes it |
 
@@ -245,7 +245,22 @@ Merges, cherry-picks, reverts and pulls from the pane run no hooks yet.
 
 ## Harness
 
-What Claude Code loaded for this session, in seven sections: instructions, skills, commands, agents, Claude Code hooks, plugins and MCP servers. Each item shows where it comes from (project, user, a plugin) and roughly how many tokens it takes. The line at the top adds them up. It warns about skills on disk that are not loaded, and about MCP servers that failed or need you to sign in.
+What Claude Code loaded for this session, in seven sections: instructions, skills, commands, agents, Claude Code hooks, plugins and MCP servers. Each item shows roughly how many tokens it takes, and the line at the top adds them up. It warns about skills on disk that are not loaded, and about MCP servers that failed or need you to sign in.
+
+Inside a section, folders sort the items by where they come from. **This project** is open to start with; press the others to open them:
+
+| Folder | What it holds |
+|---|---|
+| **This project** | What applies here only: the project's `.claude` folder and settings, your local settings for it, and Claude's memory of it. Items marked **Local** are yours alone, not shared with the project |
+| **All your projects** | Your own Claude Code folder and settings (`~/.claude`) |
+| **From claude.ai** | Skills, plugins and connectors that come with your claude.ai account |
+| **Managed by your organisation** | What your organisation's Claude Code settings add |
+| **Built into Claude Code** | Plugins that ship with Claude Code |
+| **This session only** | Plugins and MCP servers given to this session when it started |
+| **From plugins** | MCP servers that plugins add |
+| **Plugin: name** | One folder for each plugin's skills, commands and agents |
+
+Only the folders that hold something show. A plugin your organisation turned on for you looks the same as one you chose yourself, because Claude Code doesn't tell the pane which it is. Its name is what tells them apart.
 
 Files on disk that Claude Code did not load are marked **Not loaded** with the reason, for example a skill that is only in `.agents/skills`.
 

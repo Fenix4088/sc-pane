@@ -39,7 +39,7 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 |---|---|---|---|
 | [`git-branch`](https://lucide.dev/icons/git-branch) | Branch | ⎇ | Branch picker |
 | [`check`](https://lucide.dev/icons/check) | Done, passed | ✓ | "Working tree clean"; the status line's result; a hook's "Passed"; Copy path once it has copied (Copied elsewhere) |
-| [`folder`](https://lucide.dev/icons/folder) | Folder | none | Folder rows in the tree view |
+| [`folder`](https://lucide.dev/icons/folder) | Folder | none | Folder rows in the tree view and on Harness |
 | [`rotate-cw`](https://lucide.dev/icons/rotate-cw) | Read again | ↻ | Refresh on every tab |
 | [`refresh-cw`](https://lucide.dev/icons/refresh-cw) | Sync with the remote | ↻ | Sync |
 | [`arrow-down-to-line`](https://lucide.dev/icons/arrow-down-to-line) | Fetch | ⤓ | Fetch, with its word and alone beside Sync |

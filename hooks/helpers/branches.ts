@@ -28,7 +28,7 @@ export function searchOptions(all: BranchOption[], filter: string): BranchOption
   const matches = all.filter(option => option.value !== 'detached' && option.label.toLowerCase().includes(needle))
   const shown = matches.slice(0, SELECT_LIMIT - 1)
   const more = matches.length - shown.length
-  const prompt = more > 0 ? `${shown.length} of ${matches.length} matches: type more to narrow` : `${plural(matches.length, 'match')}: pick one`
+  const prompt = more > 0 ? `${shown.length} of ${matches.length} matches: type more to narrow` : `${plural(matches.length, 'match', 'matches')}: pick one`
 
   return matches.length === 0 ? [] : [{ value: 'pick', label: prompt }, ...shown]
 }

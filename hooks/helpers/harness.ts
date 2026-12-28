@@ -166,6 +166,79 @@ export function sortItems(items: readonly HarnessItem[]): HarnessItem[] {
   )
 }
 
+// A folder of a Harness section: what comes from one place, by its id, and the title it shows (FR-HARN-12).
+export type HarnessPlace = { id: string; title: string }
+export type HarnessFolder<T> = HarnessPlace & { entries: T[] }
+
+// The folder of what applies to this project alone. It comes first and starts open.
+export const OWN_PLACE = 'project'
+
+const PLACES: readonly HarnessPlace[] = [
+  { id: OWN_PLACE, title: 'This project' },
+  { id: 'user', title: 'All your projects' },
+  { id: 'account', title: 'From claude.ai' },
+  { id: 'managed', title: 'Managed by your organisation' },
+  { id: 'builtin', title: 'Built into Claude Code' },
+  { id: 'session', title: 'This session only' },
+  { id: 'plugin', title: 'From plugins' },
+]
+
+// Every word for where something comes from, the tab's own (`HarnessSource`, a hook's settings file) and the engine's
+// scopes for plugins and MCP servers, by the folder it belongs in. A project's local settings and Claude's memory of
+// it apply to this project alone, though they are not shared with it. A plugin synced from claude.ai may be the
+// person's choice or their organisation's: the engine doesn't say which.
+const PLACE_OF: Readonly<Record<string, string>> = {
+  project: OWN_PLACE,
+  local: OWN_PLACE,
+  auto: OWN_PLACE,
+  user: 'user',
+  account: 'account',
+  synced: 'account',
+  claudeai: 'account',
+  managed: 'managed',
+  policy: 'managed',
+  enterprise: 'managed',
+  builtin: 'builtin',
+  session: 'session',
+  dynamic: 'session',
+  sdk: 'session',
+  agent: 'session',
+  plugin: 'plugin',
+}
+
+// The folder of a hook, a plugin or an MCP server. A word the engine adds later gets a folder of its own, by that word.
+export function placeOf(source: string): HarnessPlace {
+  const id = PLACE_OF[source]
+
+  return PLACES.find(place => place.id === id) ?? { id: `other:${source}`, title: printable(source) || 'Elsewhere' }
+}
+
+// An item's folder: each plugin and MCP server has its own, since that name is what tells an organisation's skills
+// from the rest.
+export function itemPlace(item: Pick<HarnessItem, 'source' | 'plugin'>): HarnessPlace {
+  if (item.source !== 'plugin' && item.source !== 'mcp') return placeOf(item.source)
+
+  return { id: `${item.source}:${item.plugin ?? ''}`, title: printable(sourceLabel(item.source, item.plugin)) }
+}
+
+// A section's entries by folder, in the order of `PLACES`, then the others by title. An entry keeps its order.
+export function foldersOf<T>(entries: readonly T[], place: (entry: T) => HarnessPlace): HarnessFolder<T>[] {
+  const folders = new Map<string, HarnessFolder<T>>()
+  for (const entry of entries) {
+    const { id, title } = place(entry)
+    const folder = folders.get(id) ?? { id, title, entries: [] }
+    folder.entries.push(entry)
+    folders.set(id, folder)
+  }
+  const rank = (folder: HarnessPlace) => {
+    const at = PLACES.findIndex(one => one.id === folder.id)
+
+    return at < 0 ? PLACES.length : at
+  }
+
+  return [...folders.values()].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title))
+}
+
 function diskScope(source: HarnessSource): DiskFile['scope'] | null {
   if (source === 'project') return 'project'
   if (source === 'user') return 'user'
@@ -183,12 +256,22 @@ function unlistedReason(file: DiskFile, linked: readonly string[]): string {
   return isLinked(file, linked) ? LOADS_NEXT_SESSION : NOT_LOADED_UNLISTED
 }
 
+// The command file behind a skill the session lists. Claude Code lists a project's and a person's own commands as skills
+// of the same source, so one with no SKILL.md of its name there, but a command file, is that command.
+function commandFile(skill: Breakdown['skills'][number], disk: readonly DiskFile[]): DiskFile | undefined {
+  const scope = diskScope(sourceOf(skill.source) ?? 'plugin')
+  if (!scope) return undefined
+  const named = disk.filter(file => file.scope === scope && file.name === skill.name)
+
+  return named.some(file => file.kind === 'skill') ? undefined : named.find(file => file.kind === 'command')
+}
+
 function skills(input: HarnessInput): HarnessItem[] {
   const { root, home, breakdown, disk, linked } = input
   const onDisk = disk.filter(file => file.kind === 'skill')
   const loaded = (breakdown?.skills ?? []).flatMap(skill => {
     const source = sourceOf(skill.source)
-    if (!source) return []
+    if (!source || commandFile(skill, disk)) return []
     const plugin = source === 'plugin' ? (skill.pluginName ?? null) : null
     const scope = diskScope(source)
     const file = scope ? onDisk.find(one => one.scope === scope && one.name === skill.name) : undefined
@@ -263,8 +346,27 @@ function skills(input: HarnessInput): HarnessItem[] {
 }
 
 function commands(input: HarnessInput, skillNames: ReadonlySet<string>): HarnessItem[] {
-  const { root, home, disk } = input
+  const { root, home, breakdown, disk } = input
   const onDisk = disk.filter(file => file.kind === 'command')
+  const asSkills = (breakdown?.skills ?? []).flatMap(skill => {
+    const file = commandFile(skill, disk)
+
+    return file ? [{ file, tokens: skill.tokens }] : []
+  })
+  const ownCommand = (file: DiskFile, state: Pick<HarnessItem, 'tokens' | 'isLoaded' | 'reason'>) =>
+    item({
+      root,
+      home,
+      key: file.name,
+      kind: 'command',
+      name: `/${file.name}`,
+      source: file.scope === 'project' ? 'project' : 'user',
+      plugin: null,
+      description: file.description,
+      path: file.path,
+      isLinkable: false,
+      ...state,
+    })
   const listed = (input.commands ?? []).filter(command => command.source !== 'builtin' && !skillNames.has(command.name))
   const loaded = listed.map(command => {
     const file =
@@ -292,26 +394,10 @@ function commands(input: HarnessInput, skillNames: ReadonlySet<string>): Harness
     })
   })
   const unloaded = onDisk
-    .filter(file => !input.commands || !listed.some(command => command.name === file.name))
-    .map(file =>
-      item({
-        root,
-        home,
-        key: file.name,
-        kind: 'command',
-        name: `/${file.name}`,
-        source: file.scope === 'project' ? 'project' : 'user',
-        plugin: null,
-        tokens: null,
-        description: file.description,
-        path: file.path,
-        isLoaded: input.commands ? false : null,
-        reason: input.commands ? NOT_LOADED_UNLISTED : null,
-        isLinkable: false,
-      }),
-    )
+    .filter(file => !asSkills.some(one => one.file.name === file.name) && !listed.some(command => command.name === file.name))
+    .map(file => ownCommand(file, { tokens: null, isLoaded: input.commands ? false : null, reason: input.commands ? NOT_LOADED_UNLISTED : null }))
 
-  return [...loaded, ...unloaded]
+  return [...asSkills.map(one => ownCommand(one.file, { tokens: one.tokens, isLoaded: true, reason: null })), ...loaded, ...unloaded]
 }
 
 function agents(input: HarnessInput): HarnessItem[] {
@@ -488,13 +574,6 @@ export function hooksFromSettings(settings: unknown, source: HarnessHook['source
 
 export function sortHooks(hooks: readonly HarnessHook[]): HarnessHook[] {
   return [...hooks].sort((a, b) => HOOK_SOURCES.indexOf(a.source) - HOOK_SOURCES.indexOf(b.source))
-}
-
-export const HOOK_SOURCE_LABEL: Record<HarnessHook['source'], string> = {
-  project: 'Project',
-  local: 'Local',
-  user: 'User',
-  policy: 'Managed',
 }
 
 // The state line (FR-HARN-3): a dim summary of what is loaded, the warnings in amber, and a note when there is

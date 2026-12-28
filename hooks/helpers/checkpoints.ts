@@ -15,10 +15,14 @@ const SOURCES: Record<string, string> = {
   plugin: 'a prompt from a plugin',
 }
 
+// Notes the app puts ahead of what the person typed, as the desktop app does when an MCP server did not start. Only
+// whole ones at the start go, so a prompt that is about the tag keeps its words.
+const APP_NOTES = /^\s*(?:<system-reminder>[\s\S]*?<\/system-reminder>\s*)+/
+
 // The name of the checkpoint a prompt saves: its first line with words on it, or what sent it when the person did not
 // (FR-CKP-4).
 export function promptName(text: string, source = ''): string {
-  const line = text.split(/\r?\n/).map(one => printable(one).trim()).find(Boolean)
+  const line = text.replace(APP_NOTES, '').split(/\r?\n/).map(one => printable(one).trim()).find(Boolean)
 
   return `Before: ${SOURCES[source] ?? shortSubject(line ?? 'a prompt with no text', PROMPT_NAME_CHARS)}`
 }

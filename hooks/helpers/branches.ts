@@ -1,36 +1,67 @@
 // Branch lists for the pickers and refs for the graph. Pure: a Repo in, options or arguments out.
-import type { Repo } from '../../types'
-import { GRAPH_FORMAT, SELECT_LIMIT } from '../constants'
+import type { Prompt, Repo } from '../../types'
+import { BRANCH_LIMIT, GRAPH_FORMAT } from '../constants'
 import type { BranchOption, RefPill } from '../types'
-import { plural } from './text'
 
-// Every branch as a picker option: the checked-out one first, then local, then remote, most recent first.
+// Every branch the branch list can hold: the checked-out one first, then local, then remote, most recent first.
 export function branchOptions(repo: Repo): BranchOption[] {
   return [
     ...(repo.branch === 'detached HEAD' ? [{ value: 'detached', label: 'detached HEAD' }] : []),
     ...repo.branches.local.map(name => ({ value: `local:${name}`, label: name })),
-    ...repo.branches.remote.map(ref => ({ value: `remote:${ref}`, label: `${ref} (remote)` })),
+    ...repo.branches.remote.map(ref => ({ value: `remote:${ref}`, label: ref })),
   ]
 }
 
-// The main picker: all branches when they fit, else the most recent ones and a way to search the rest.
-export function pickerOptions(all: BranchOption[], limit = SELECT_LIMIT): BranchOption[] {
-  if (all.length <= limit) return all
-
-  const shown = all.slice(0, limit - 1)
-
-  return [...shown, { value: 'more', label: `More branches… (${all.length - shown.length} more)` }]
+// The checked-out branch's own option.
+export function currentOption(repo: Repo): string {
+  return repo.branch === 'detached HEAD' ? 'detached' : `local:${repo.branch}`
 }
 
-// The search picker: a prompt row to stay selected (picking it does nothing), then the matches.
-export function searchOptions(all: BranchOption[], filter: string): BranchOption[] {
-  const needle = filter.trim().toLowerCase()
-  const matches = all.filter(option => option.value !== 'detached' && option.label.toLowerCase().includes(needle))
-  const shown = matches.slice(0, SELECT_LIMIT - 1)
-  const more = matches.length - shown.length
-  const prompt = more > 0 ? `${shown.length} of ${matches.length} matches: type more to narrow` : `${plural(matches.length, 'match', 'matches')}: pick one`
+// An option as it reads, in the list and on the button that opens it.
+export function optionText(option: BranchOption): string {
+  return `${option.prefix ?? ''}${option.label}`
+}
 
-  return matches.length === 0 ? [] : [{ value: 'pick', label: prompt }, ...shown]
+// The branches whose name holds every word typed, in any case; all of them when nothing is typed. The name typed
+// whole comes first, then the ones that start with it, then the rest, each in the order given (FR-BR-3).
+export function matchingBranches(all: BranchOption[], filter: string): BranchOption[] {
+  const typed = filter.trim().toLowerCase()
+  if (!typed) return all
+
+  const words = typed.split(/\s+/)
+  const rank = (option: BranchOption) => {
+    const name = option.label.toLowerCase()
+    const names = option.value.startsWith('remote:') ? [name, name.slice(name.indexOf('/') + 1)] : [name]
+    if (names.includes(typed)) return 0
+
+    return names.some(one => one.startsWith(typed)) ? 1 : 2
+  }
+
+  return all
+    .filter(option => option.value !== 'detached' && words.every(word => option.label.toLowerCase().includes(word)))
+    .map(option => ({ option, rank: rank(option) }))
+    .sort((one, other) => one.rank - other.rank)
+    .map(one => one.option)
+}
+
+// Git holds more branches than the pane keeps, so a search can miss one (FR-READ-4).
+export function isBranchListCut(repo: Repo, isLocalOnly = false): boolean {
+  return repo.branches.local.length >= BRANCH_LIMIT || (!isLocalOnly && repo.branches.remote.length >= BRANCH_LIMIT)
+}
+
+// What the list says when nothing matches, and that older branches were not searched when there are any.
+export function noMatchText(filter: string, isCut: boolean): string {
+  return `No branch matches “${filter.trim()}”.${isCut ? ` Only the ${BRANCH_LIMIT} most recent are searched.` : ''}`
+}
+
+// The branches a ⋯ form offers: Delete the other local ones, Merge every other one, New branch from… all of them.
+export function formOptions(repo: Repo, kind: Prompt['kind'] | undefined): BranchOption[] {
+  const all = branchOptions(repo).filter(option => option.value !== 'detached')
+  if (kind !== 'delete' && kind !== 'merge') return all
+
+  const others = all.filter(option => option.value !== `local:${repo.branch}`)
+
+  return kind === 'merge' ? others : others.filter(option => option.value.startsWith('local:'))
 }
 
 // Where Create from and Merge start: the default branch, local if it exists, else its remote, else the current one.
@@ -45,19 +76,14 @@ export function defaultBase(repo: Repo, all: BranchOption[]): string {
   return `local:${repo.branch}`
 }
 
-// Two fixed scopes, then branches to add to the automatic set: 64 options at most.
+// Two fixed scopes, then every branch, each to add to the automatic set.
 export function graphScopeOptions(repo: Repo): BranchOption[] {
   return [
     { value: 'auto', label: 'Current, upstream & default' },
     { value: 'all', label: 'All branches' },
-    ...pickerOptions(
-      branchOptions(repo).filter(option => option.value !== 'detached'),
-      SELECT_LIMIT - 2,
-    ).map(option =>
-      option.value === 'more'
-        ? { value: 'more', label: 'Older branches are not listed: use All branches' }
-        : { value: option.value, label: `+ ${option.label}` },
-    ),
+    ...branchOptions(repo)
+      .filter(option => option.value !== 'detached')
+      .map(option => ({ ...option, prefix: '+ ' })),
   ]
 }
 

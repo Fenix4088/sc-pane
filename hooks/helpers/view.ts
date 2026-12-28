@@ -1,8 +1,8 @@
 // Presentation helpers: colours, labels and icons the components draw. Pure, no `$`.
 import type { ElementTable, RenderSurface } from 'claude-code'
 
-import type { Repo } from '../../types'
-import { GAP, INK, type ButtonIcon, type Ink } from '../constants'
+import type { OpenBranchList, Repo } from '../../types'
+import { GAP, INK, LIST_TOP, ROW_HEIGHT, type ButtonIcon, type Ink } from '../constants'
 import type { Kit } from '../types'
 
 // Picks the elements a component needs from the surface's table; the optional ones are absent where unsupported.
@@ -112,4 +112,35 @@ export function menuWidth(labels: readonly string[]): number {
   const longest = Math.max(0, ...labels.map(label => label.length))
 
   return Math.ceil(longest * 0.86) + 6
+}
+
+// The height a floating menu takes, in lines, less what it reaches up (`top`): the Box it is drawn in keeps that much, for
+// the reason `branchListRoom` gives. Its edges, then a row a command and a rule between two groups, as high as a row with
+// the gaps beside it.
+export function menuRoom(kit: Kit, groups: readonly (readonly unknown[])[] | null, top = 0): number | undefined {
+  if (!kit.isDesktop || !groups) return undefined
+
+  return top + 0.8 + (groups.flat().length + groups.length - 1) * ROW_HEIGHT
+}
+
+// The branch list's width on a desktop, in cells: the pane's, but no wider than a long branch name needs.
+export function branchListWidth(columns: number): number {
+  return Math.max(24, Math.min(Math.floor(columns), 52))
+}
+
+// On a desktop the branch list floats over what is under its button; one in a form is a part of the form.
+export function isListFloating(kit: Kit, place: OpenBranchList['place']): boolean {
+  return kit.isDesktop && place !== 'form'
+}
+
+// The height a tab keeps while its branch list floats over it, in lines. The app cuts a pane where its flow ends, and a
+// floating list is not in the flow, so without it a short tab would hide the list's end. As many rows as the list can
+// hold, not as many as match, so the tab's height keeps still while the person types.
+export function branchListRoom(kit: Kit, place: OpenBranchList['place'], open: OpenBranchList | null, count: number): number | undefined {
+  if (open?.place !== place || !isListFloating(kit, place)) return undefined
+
+  // Its edges, the search field and Show more, with the gaps between them.
+  const frame = 4.4
+
+  return LIST_TOP + frame + Math.min(count, open.rows) * ROW_HEIGHT
 }

@@ -15,7 +15,7 @@ It works in the terminal, the Claude desktop app's Code tab and the VS Code exte
 - **Commit:** a multi-line message box (Enter commits); commit staged changes or everything, commit and push, amend, and undo the last commit. Amend and undo refuse a commit that is already on a remote.
 - **Generate:** Claude writes the commit message from your diff, following your repository's recent commit subjects and its commitlint config if it has one, or a template you set in `sc-pane.json`.
 - **Sync:** fetch, pull, push, publish a new branch, and a one-click sync that pulls before it pushes. Incoming and outgoing commits are listed.
-- **Branches:** switch to local or remote branches (with search when there are more than 64), create, create from a base, rename, delete and merge.
+- **Branches:** switch to local or remote branches (type to filter the list), create, create from a base, rename, delete and merge.
 - **Abort:** when a merge, cherry-pick, revert or rebase stops, the pane says what is open and what to do next, with a button that takes you back to before it. It works for one started in a terminal or by Claude too, and asks first.
 - **Stash:** stash with or without untracked files or only what is staged, then apply, pop or drop.
 - **Graph:** commit history with branch lanes; open a commit under its row to see its message and files, and to branch there, cherry-pick, revert, check it out or copy its hash.

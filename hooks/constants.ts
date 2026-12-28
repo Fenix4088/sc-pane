@@ -23,7 +23,11 @@ export const UNTRACKED_FILE_BUDGET = 4_000
 // and a hunk cut anywhere but at a line no longer parses, so the hunks are cut to this at a line and renumbered.
 export const DIFF_VIEW_BUDGET = 60_000
 export const LIST_LIMIT = 50
-export const BRANCH_LIMIT = 200
+// The branches kept of each kind, the most recent: what the branch list searches (FR-READ-4, FR-BR-3).
+export const BRANCH_LIMIT = 1_000
+// The rows the branch list shows at first, and how many more each Show more adds (FR-BR-3).
+export const BRANCH_ROWS = 10
+export const BRANCH_ROWS_MORE = 20
 export const COMMIT_LIMIT = 20
 // A Select takes 1 to 64 options, and a tree holding more is refused whole: the pane then draws nothing.
 export const SELECT_LIMIT = 64
@@ -150,6 +154,9 @@ export const ROUNDED = { borderStyle: 'round', borderColor: '#00000000' } as con
 // out as the desktop's native button does on the dark pane (#3A3A3A on #181818) and on a white one (#F2F2F2). Its
 // height is the native button's 28 px in lines of 20, and its border is there for the native corners alone.
 export const BUTTON = { ground: '#BFBFBF34', border: '#00000000', height: 1.4 }
+// The ground of the desktop's own Select, as one grey that comes out the same on both themes (#242424 on the dark pane,
+// #F2F2F2 on a white one), for the button that opens a list the pane draws itself (`PickerButton`).
+export const FIELD_GROUND = '#8585851B'
 // A list's row on a desktop is as high as a button, 28 px, as the boards draw one.
 export const ROW_HEIGHT = BUTTON.height
 // The room between a tab's parts on a desktop, as the boards space them: its areas 16 px apart, its sections 12, a
@@ -165,9 +172,24 @@ export const PRIMARY: { ground: string; text: string; shade: string; ink: Ink } 
   shade: '#98989846',
   ink: { onDark: '#191919', onLight: '#FFFFFF' },
 }
-// The solid ground of a dropdown that floats over the content (the ⋯ menu on desktop, OPEN-9): no theme key names
-// the pane's background, so this is the design's dark dropdown fill and reads in the dark theme only.
-export const MENU_GROUND = '#1E1F23'
+// The frame of every dropdown that floats over the content, on a desktop: the menus and the branch list. Its solid ground
+// is the theme's text on a main button, near black on the dark theme and white on the light one, so it reads on both.
+// That is about the pane's own ground, so its edge is a clear one.
+export const DROPDOWN = {
+  borderStyle: 'round',
+  borderColor: 'promptBorder',
+  backgroundColor: 'inverseText',
+  paddingX: 'xs',
+  paddingY: 'xs',
+} as const
+// Where a dropdown starts, 4 px under the button that opens it, in lines. A list whose button is the first thing in its
+// Box counts from that Box's top.
+export const LIST_TOP = 1.6
+// A menu whose button has more of the tab under it is drawn in the Box that holds the rest, so that it is painted over
+// it, and counts from that Box's top: up, by the step (`GAP`) between the button and that Box, less the 4 px.
+export const MENU_TOP = { xs: -0.2, md: -0.6 } as const
+// The least width of a menu under a row of buttons, in cells, so that it reaches the one that opens it.
+export const MENU_CELLS = 30
 // Divides the groups of a menu on desktop, repeated past the card's width and cut at its edge (a Box has no
 // one-sided border).
 export const RULE = '─'
@@ -219,7 +241,7 @@ export const PANE_UI_START: PaneUi = {
   collapsed: [],
   menu: null,
   confirm: null,
-  branchFilter: null,
+  branchList: null,
   more: null,
   prompt: null,
 }

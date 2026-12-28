@@ -107,8 +107,8 @@ Build each from main unless the table says otherwise. Push every branch that has
 | `feature/SBX-123-add-login` | A couple of commits; push | Generate fills `{ticket}` with `SBX-123` | FR-CFG-3 |
 | `feature/a-very-long-branch-name-to-check-how-labels-are-cut-in-the-graph-view` | Push | Its Graph label is cut in the middle | FR-GR-5 |
 | `shared/same-name` | Local and pushed | Appears once in the picker, not again as a remote branch | FR-READ-4 |
-| `bulk/branch-001` to `bulk/branch-070` | Local only, each pointing at a different main commit | Over 64 branches: the picker lists 63 and **More branches… (n more)**, which opens a search | FR-BR-3, NFR-1 |
-| `remote-only/topic-01` to `remote-only/topic-40` | Push, then delete locally | Listed as `origin/remote-only/topic-NN (remote)`; picking one creates a tracking branch | FR-BR-1, FR-BR-2 |
+| `bulk/branch-001` to `bulk/branch-070` | Local only, each pointing at a different main commit | More branches than a branch list shows at once, so **Show more** and the search have something to do, in the ⋯ forms and the Graph scope too | FR-BR-3, FR-BOP-7, FR-GR-1 |
+| `remote-only/topic-01` to `remote-only/topic-40` | Push, then delete locally | Listed as `origin/remote-only/topic-NN`; picking one creates a tracking branch | FR-BR-1, FR-BR-2 |
 
 Step 9 adds the pull requests' source branches, on `origin` only. Leave the sandbox on `state/diverged`.
 
@@ -276,7 +276,7 @@ Buttons are named here by their word or by the symbol the terminal draws. A desk
 - [ ] All six tabs switch: **Source Control**, **Checkpoints**, **Graph**, **Git hooks**, **Harness**, **Pull requests**. `/sc-pane`, `/sc-pane-graph`, `/sc-pane-hooks` and `/sc-pane-prs` open theirs; Checkpoints and Harness have no command (FR-PANE-2).
 - [ ] With the pane about 360 px wide, the tabs wrap onto three lines on Source Control and two on the others, and ↻ and ⋯ stay on the first (FR-PANE-2).
 - [ ] In a session in `<name>-plain`, `/sc-pane` reads "This folder is not a git repository." on every tab but Harness (FR-PANE-3).
-- [ ] On desktop, ⋯ floats over the branch and commit areas, with rules between its four groups (FR-MENU-1, OPEN-9). Also check it in the light theme.
+- [ ] On desktop, ⋯ floats over the branch and commit areas, with rules between its four groups; commit ▾, ⋯ beside Sync and the branch list float under their buttons in the same frame, and nothing moves when one opens (FR-MENU-1, OPEN-51). On a clean tree each shows to its end. Also check them in the light theme.
 
 **Look, on desktop** (OPEN-30, OPEN-32). Go through this list in the dark theme, then in the light one, which has not been checked in the app
 - [ ] A row lights once under the pointer, over its whole height, and a press anywhere on it but its actions opens it: files, commits, checkpoints, Harness items, pull requests (NFR-16).
@@ -284,8 +284,8 @@ Buttons are named here by their word or by the symbol the terminal draws. A desk
 - [ ] The tabs look like one app: the same headings, round count pills, row height and spacing (NFR-17).
 
 **Branch and sync** (FR-BR-*, FR-REM-*)
-- [ ] The picker lists 63 branches and **More branches… (n more)**; the search finds `bulk/branch-005` and `remote-only/topic-33`.
-- [ ] Picking `origin/remote-only/topic-01 (remote)` creates and switches to a tracking branch; picking it again switches to it.
+- [ ] The branch button opens a list with the cursor in its search field; `bulk 005` leaves `bulk/branch-005`, `topic-33` leaves `origin/remote-only/topic-33`, and Enter switches to it. **Show more** adds 20 rows, and the list scrolls to its end.
+- [ ] Picking `origin/remote-only/topic-01` creates and switches to a tracking branch; picking it again switches to it.
 - [ ] Each `state/*` branch shows the state line and buttons from the table of branches.
 - [ ] On `state/diverged`, the hint reads "Sync pulls 3 commits, then pushes your 2."; after `changes clean`, Sync reports "Synced: pulled 3 commits, then pushed 3.", because the pull adds a merge commit to your 2. **Pull only** and **Push only** sit under ⋯.
 - [ ] On `state/unpublished`, Publish runs `git push -u origin HEAD`.
@@ -334,6 +334,7 @@ Buttons are named here by their word or by the symbol the terminal draws. A desk
 
 **Branch commands** (FR-BOP-*)
 - [ ] New branch, New branch from `main`, and Rename. A name with a space is refused.
+- [ ] In New branch from, Delete and Merge the branch button opens a search in the form; the form's action is away until a branch is picked.
 - [ ] Deleting `state/unmerged` asks a second time, with **Delete anyway**.
 - [ ] On `state/conflict-a` with a clean tree, merging `state/conflict-b` says "Merging state/conflict-b stopped on conflicts." and the block shows at once (FR-OP-4).
 
@@ -354,7 +355,7 @@ Buttons are named here by their word or by the symbol the terminal draws. A desk
 - [ ] After `worktree add`, a session in `<name>-worktree` has a list of its own. After `worktree remove`, the next save in `<SANDBOX>` clears it: `git for-each-ref refs/sc-pane/worktrees` prints nothing (FR-CKP-2, FR-CKP-6).
 
 **Graph** (FR-GR-*)
-- [ ] The scope picker offers default, All branches and `+ <branch>`; the count reads "50+ commits"; **Load more** adds 50.
+- [ ] The scope button opens the searchable list: the default, All branches and `+ <branch>`; `bulk 005` and Enter adds `bulk/branch-005`; the count reads "50+ commits"; **Load more** adds 50.
 - [ ] Several lanes and merges, joined from row to row; labels such as `main ⇄ origin`; the long branch name is cut in the middle; the subject with a tab draws (OPEN-2).
 - [ ] Opening a commit shows its hash, Copy, author, files and actions; the root commit shows its files.
 - [ ] Check out `v0.1.0` shows "● No branch checked out"; Branch here; Cherry-pick and Revert of the `feature/payments` merge ask first. Cherry-pick it onto the branch you made at `v0.1.0`, which lacks it. Revert it on `state/in-sync`, with a clean tree.

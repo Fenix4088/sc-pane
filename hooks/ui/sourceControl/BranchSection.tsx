@@ -1,17 +1,15 @@
-// The branch area, as the design stacks it: the branch picker (and its search while open), the sync state under
-// it, the remote buttons, and what Sync will do (FR-BR-*, FR-REM-1 to 3).
+// The branch area, as the design stacks it: the button that opens the branch list (and the list, where it can't float),
+// the sync state under it and the remote buttons; then what the container draws under them: what Sync's menu holds, and
+// the words on what Sync will do (FR-BR-*, FR-REM-1 to 3).
 import type { Repo } from '../../../types'
 import { ICON } from '../../constants'
-import { branchOptions, pickerOptions, searchOptions } from '../../helpers/branches'
 import { plural, printable } from '../../helpers/text'
 import { shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { Icon, IconButton, MenuCard } from '../common'
+import { Icon, IconButton, PickerButton, type MenuEntry } from '../common'
 
 export type BranchActions = {
-  pick: (value: string) => void
-  search: (text: string) => void
-  closeSearch: OnPress
+  toggleList: OnPress
   publish: OnPress
   fetch: OnPress
   sync: OnPress
@@ -25,11 +23,9 @@ export type BranchActions = {
 type Props = {
   kit: Kit
   repo: Repo
-  filter: string | null
-  isRemoteMenuOpen: boolean
-  // A pre-push hook would run, so the card beside Sync offers Push without hooks (FR-HOOK-5).
-  canPushWithoutHooks?: boolean
   actions: BranchActions
+  // The branch list, in the flow under its button; on a desktop it floats and the container draws it.
+  children?: JSX.Children
 }
 
 export function BranchSection(props: Props) {
@@ -38,33 +34,24 @@ export function BranchSection(props: Props) {
   return (
     <Box flexDirection="column" gap="xs">
       <BranchPicker {...props} />
-      <BranchSearch {...props} />
+      {props.children}
       <SyncLine {...props} />
       <RemoteButtons {...props} />
-      {props.isRemoteMenuOpen && <RemoteMenu {...props} />}
-      <SyncHint {...props} />
     </Box>
   )
 }
 
 function BranchPicker(props: Props) {
-  const { Box, Text, Select } = props.kit
-  const { repo, actions } = props
-  const picker = pickerOptions(branchOptions(repo))
+  const { Box, Text } = props.kit
+  const { kit, repo, actions } = props
+  const branch = printable(repo.branch)
 
   return (
     <Box flexDirection="row" gap="sm" alignItems="center">
-      {props.kit.Svg ? <Icon kit={props.kit} paths={ICON.gitBranch} alt="Branch" size={16} /> : <Text dimColor>⎇</Text>}
-      {Select && picker.length > 0 ? (
-        <Select
-          key="branch"
-          options={picker}
-          value={repo.branch === 'detached HEAD' ? 'detached' : `local:${repo.branch}`}
-          onSelect={actions.pick}
-        />
-      ) : (
-        <Text weight="semibold">{repo.branch}</Text>
-      )}
+      {kit.Svg ? <Icon kit={kit} paths={ICON.gitBranch} alt="Branch" size={16} /> : <Text dimColor>⎇</Text>}
+      <Box flexShrink={1}>
+        <PickerButton kit={kit} id="branch" name={`Branch: ${branch}`} text={branch} onPress={actions.toggleList} />
+      </Box>
     </Box>
   )
 }
@@ -176,23 +163,16 @@ function RemoteButtons(props: Props) {
   )
 }
 
-// Opened by ⋯ beside Sync: the two halves of Sync on their own, and Push without hooks when a pre-push would run.
-function RemoteMenu(props: Props) {
-  const { kit, actions } = props
-
-  return (
-    <MenuCard
-      kit={kit}
-      groups={[
-        [
-          { id: 'remote-pull', label: 'Pull only', onPress: actions.pull },
-          { id: 'remote-push', label: 'Push only', onPress: actions.push },
-          ...(props.canPushWithoutHooks ? [{ id: 'remote-push-no-hooks', label: 'Push without hooks', onPress: actions.pushNoHooks }] : []),
-        ],
-      ]}
-      isWide
-    />
-  )
+// The menu ⋯ beside Sync opens: the two halves of Sync on their own, and Push without hooks when a pre-push would run
+// (FR-REM-3, FR-HOOK-5).
+export function remoteMenu(actions: BranchActions, canPushWithoutHooks: boolean): MenuEntry[][] {
+  return [
+    [
+      { id: 'remote-pull', label: 'Pull only', onPress: actions.pull },
+      { id: 'remote-push', label: 'Push only', onPress: actions.push },
+      ...(canPushWithoutHooks ? [{ id: 'remote-push-no-hooks', label: 'Push without hooks', onPress: actions.pushNoHooks }] : []),
+    ],
+  ]
 }
 
 // What the main remote button will do, under it: Sync's pull and push (FR-REM-3), or where Publish pushes (FR-REM-1).
@@ -209,49 +189,4 @@ export function syncHint(repo: Repo): string | null {
   if (ahead > 0) return `Sync pushes your ${plural(ahead, 'commit')}.`
 
   return null
-}
-
-function SyncHint(props: Props) {
-  const { Text } = props.kit
-  const hint = syncHint(props.repo)
-  if (!hint) return null
-
-  return (
-    <Text size="footnote" dimColor>
-      {printable(hint)}
-    </Text>
-  )
-}
-
-// Opened by the picker's "More branches…" row: an Input filters every branch, a second Select lists the matches.
-function BranchSearch(props: Props) {
-  const { Box, Text, Button, Input, Select } = props.kit
-  const { filter, actions } = props
-  if (filter === null || !Input || !Select) return null
-
-  const found = searchOptions(branchOptions(props.repo), filter)
-
-  return (
-    <Box flexDirection="column" gap="sm">
-      <Box flexDirection="row" gap="sm" alignItems="center">
-        <Input
-          key="branch-filter"
-          placeholder="Search all branches"
-          value={filter}
-          submitLabel="search"
-          autoFocus
-          onInput={actions.search}
-          onSubmit={actions.search}
-        />
-        <Button key="branch-filter-close" label="Cancel" dimColor onPress={actions.closeSearch} />
-      </Box>
-      {found.length > 0 ? (
-        <Select key="branch-search" options={found} value="pick" onSelect={value => (value === 'pick' ? undefined : actions.pick(value))} />
-      ) : (
-        <Text size="footnote" dimColor>
-          No branch matches “{filter}”.
-        </Text>
-      )}
-    </Box>
-  )
 }

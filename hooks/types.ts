@@ -28,7 +28,16 @@ export type LineCounts = { added: number; removed: number }
 
 export type StashMode = 'tracked' | 'untracked' | 'staged'
 
-export type BranchOption = { value: string; label: string }
+// A branch to pick: `label` is its name, a remote one's led by its remote. `prefix` stands before it and is not searched.
+export type BranchOption = { value: string; label: string; prefix?: string }
+
+export type BranchListActions = {
+  search: (text: string) => void
+  // Enter in the field: the first branch listed, once something is typed.
+  pickFirst: (text: string) => void
+  pick: (value: string) => OnPress
+  showMore: OnPress
+}
 
 // One ref label of a graph row: a local branch with the remotes that hold the same name (`main ⇄ origin`),
 // a remote branch alone, a tag, or a detached HEAD. `isHead` marks the checked-out one, drawn filled.

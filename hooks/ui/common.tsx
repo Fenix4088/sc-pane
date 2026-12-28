@@ -7,9 +7,12 @@ import {
   BUTTON,
   BUTTON_ICON,
   DIM_OPACITY,
+  DROPDOWN,
+  FIELD_GROUND,
+  GAP,
   ICON,
   ICON_BUTTON,
-  MENU_GROUND,
+  MENU_CELLS,
   PRIMARY,
   ROUNDED,
   ROW_HEIGHT,
@@ -19,6 +22,7 @@ import {
   type ButtonIcon,
   type Ink,
 } from '../constants'
+import { middleCut } from '../helpers/text'
 import { liveSize, liveSvg, menuWidth, plainOnTerminal, shortcut, svg } from '../helpers/view'
 import type { Kit, OnPress } from '../types'
 
@@ -160,59 +164,53 @@ export function ConfirmCard(props: {
 // `isBack` marks the entry that returns to the menu before, the one command with an icon (‹ where none is drawn).
 export type MenuEntry = { id: string; label: string; hotkey?: string; isBlocked?: boolean; isBack?: boolean; onPress: OnPress }
 
-type MenuCardProps = { kit: Kit; groups: MenuEntry[][]; isWide?: boolean; isFloating?: boolean }
+type MenuCardProps = { kit: Kit; groups: MenuEntry[][]; isRight?: boolean; top?: number }
 
-// A dropdown's card: a rounded frame holding its groups of commands, in the flow under the button that opened it or
-// floating over the content (FR-MENU-1). On desktop a rule parts the groups; it is cut at the card's edge, so a
-// card that does not span its area takes a set width. On the terminal a blank row parts them. Floating, the card
-// leaves the flow and covers what is under it: the engine paints a floating Box over what comes before it, so it
-// must be the last child of the Box it is placed against, and it needs a solid ground (OPEN-9).
+// A dropdown's card: a rounded frame holding its groups of commands (FR-MENU-1). On a desktop it leaves the flow and
+// covers what is under its button, as the branch list does and in the same frame (`DROPDOWN`): the engine paints a
+// floating Box over what comes before it, so it must be the last child of the Box it is placed against, `top` lines from
+// that Box's top. A rule parts its groups; it is cut at the card's edge, so the card takes a set width. Elsewhere the
+// card stands in the flow and a blank row parts the groups.
 export function MenuCard(props: MenuCardProps) {
   const { Box } = props.kit
-  const { isDesktop } = props.kit
-  const width = menuWidth(props.groups.flat().map(entry => entry.label))
-  const groups = props.groups.flatMap((group, index) => [
-    ...(isDesktop && index > 0 ? [<MenuRule kit={props.kit} width={width} />] : []),
-    <Box flexDirection="column">
-      {group.map(entry => (
-        <MenuButton kit={props.kit} entry={entry} />
-      ))}
-    </Box>,
-  ])
-
-  if (props.isFloating) {
+  const { kit, groups, isRight, top = 0 } = props
+  if (!kit.isDesktop) {
     return (
-      <Box
-        key="floating-menu"
-        position="absolute"
-        top={0}
-        right={0}
-        width={width}
-        flexDirection="column"
-        gap="xs"
-        borderStyle="round"
-        borderDimColor
-        backgroundColor={MENU_GROUND}
-        paddingX={1}
-        paddingY="xs"
-      >
-        {groups}
+      <Box flexDirection="column" gap="md" borderStyle="round" borderDimColor paddingX={1} alignSelf={isRight ? 'flex-end' : undefined}>
+        {groups.map(group => (
+          <Box flexDirection="column">
+            {group.map(entry => (
+              <MenuButton kit={kit} entry={entry} />
+            ))}
+          </Box>
+        ))}
       </Box>
     )
   }
 
+  const needed = menuWidth(groups.flat().map(entry => entry.label))
+  const width = isRight ? needed : Math.max(needed, MENU_CELLS)
+
   return (
     <Box
-      width={isDesktop && !props.isWide ? width : undefined}
+      key="floating-menu"
+      position="absolute"
+      top={top}
+      left={isRight ? undefined : 0}
+      right={isRight ? 0 : undefined}
+      width={width}
       flexDirection="column"
-      gap={isDesktop ? 'xs' : 'md'}
-      borderStyle="round"
-      borderDimColor
-      paddingX={1}
-      paddingY={isDesktop ? 'xs' : undefined}
-      alignSelf={props.isWide ? undefined : 'flex-end'}
+      gap={GAP.tight}
+      {...DROPDOWN}
     >
-      {groups}
+      {groups.flatMap((group, index) => [
+        ...(index > 0 ? [<MenuRule kit={kit} width={width} />] : []),
+        <Box flexDirection="column">
+          {group.map(entry => (
+            <MenuRow kit={kit} entry={entry} />
+          ))}
+        </Box>,
+      ])}
     </Box>
   )
 }
@@ -230,22 +228,31 @@ function MenuRule(props: { kit: Kit; width: number }) {
   )
 }
 
-// A command: the app's plain button, as wide as its label. Its hover cannot be stretched to the row: a label
-// padded to the row's width is cut by the app with an ellipsis (OPEN-16).
+// A command on a desktop: a row as the branch list draws one, lit whole (NFR-16).
+function MenuRow(props: { kit: Kit; entry: MenuEntry }) {
+  const { Box, Text } = props.kit
+  const { kit, entry } = props
+
+  return (
+    <PressRow kit={kit} id={entry.id} row={`menu-line:${entry.id}`} name={entry.label} dimColor={entry.isBlocked} onPress={entry.onPress}>
+      {entry.isBack && <LeadIcon kit={kit} paths={ICON.arrowLeft} alt={entry.label} />}
+      <Box flexShrink={1}>
+        <Text wrap="truncate-end" dimColor={entry.isBlocked}>
+          {entry.label}
+        </Text>
+      </Box>
+    </PressRow>
+  )
+}
+
+// A command elsewhere: the app's plain button, as wide as its label.
 function MenuButton(props: { kit: Kit; entry: MenuEntry }) {
   const { Box, Button } = props.kit
   const { entry } = props
   if (entry.isBack) {
     return (
       <Box flexDirection="row">
-        <IconButton
-          kit={props.kit}
-          id={entry.id}
-          icon="arrowLeft"
-          text={entry.label}
-          plain
-          onPress={entry.onPress}
-        />
+        <IconButton kit={props.kit} id={entry.id} icon="arrowLeft" text={entry.label} plain onPress={entry.onPress} />
       </Box>
     )
   }
@@ -324,6 +331,43 @@ export function IconButton(props: IconButtonProps) {
   return <Button key={id} label={label} plain={plain} variant={variant} dimColor={dimColor} hotkey={hotkey} onPress={onPress} />
 }
 
+// The most of a picker's words that show off the desktop, where nothing cuts a Button's label to its room.
+const PICKER_CHARS = 40
+
+// A Button that opens a list the pane draws itself, where a Select can't do what the list has to: on a desktop it looks
+// like the app's own Select, its words cut to fit, then the caret; elsewhere the words, cut in the middle, and ▾. A card
+// for the reason `WordButton` gives. Mobile has no field to search in, so there the words stand alone.
+export function PickerButton(props: { kit: Kit; id: string; name: string; text: string; onPress: OnPress }) {
+  const { Box, Text, Button, Svg } = props.kit
+  const { kit, id, name, text, onPress } = props
+  if (!kit.Input) return <Text weight="semibold">{text}</Text>
+  if (!kit.isDesktop || !Svg) {
+    return <Button key={id} label={`${middleCut(text, PICKER_CHARS)} ${BUTTON_ICON.chevronDown.glyph}`} onPress={onPress} />
+  }
+
+  return (
+    <Button key={id} label={name} plain onPress={onPress}>
+      <Box
+        key={`icon:${id}`}
+        height={BUTTON.height}
+        flexDirection="row"
+        gap="xs"
+        alignItems="center"
+        paddingX="md"
+        paddingY={0}
+        borderStyle="single"
+        borderColor={BUTTON.border}
+        backgroundColor={FIELD_GROUND}
+      >
+        <Box flexShrink={1}>
+          <Text wrap="truncate-end">{text}</Text>
+        </Box>
+        <Icon kit={kit} paths={ICON.chevronDown} alt={name} />
+      </Box>
+    </Button>
+  )
+}
+
 // ↻ at the right of every tab's top bar.
 export function RefreshButton(props: { kit: Kit; id: string; onPress: OnPress }) {
   const { kit, id, onPress } = props
@@ -389,12 +433,19 @@ function ClearButton(
 
 // The Button of a desktop row, laid over the whole Box that holds it, `lines` tall. The app lights a Button under the
 // pointer and a mod can't stop it, so the row's words are drawn under this one, and its light is the row's only one.
-export function RowButton(props: { kit: Kit; id: string; name: string; lines?: number; onPress: OnPress }) {
+export function RowButton(props: { kit: Kit; id: string; name: string; lines?: number; dimColor?: boolean; onPress: OnPress }) {
   const { Box } = props.kit
 
   return (
     <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="column" alignItems="stretch" justifyContent="center">
-      <ClearButton kit={props.kit} id={props.id} name={props.name} height={props.lines ?? 1} onPress={props.onPress} />
+      <ClearButton
+        kit={props.kit}
+        id={props.id}
+        name={props.name}
+        height={props.lines ?? 1}
+        dimColor={props.dimColor}
+        onPress={props.onPress}
+      />
     </Box>
   )
 }
@@ -404,7 +455,8 @@ export function RowButton(props: { kit: Kit; id: string; name: string; lines?: n
 // ground like the app's lights instead: both take the same `group`, which no other row may have (64 characters at
 // most). Elsewhere the Button holds the content, with the actions and `aside` beside it. `below` is a second line, one
 // line tall, across the whole row; a row with one has no actions. A row of one line is as high as a button on a desktop
-// (`ROW_HEIGHT`), and the Button over it with it, unless `height` says otherwise, in lines.
+// (`ROW_HEIGHT`), and the Button over it with it, unless `height` says otherwise, in lines. `dimColor` marks one that
+// can't act; its words are the caller's to dim.
 export function PressRow(props: {
   kit: Kit
   id: string
@@ -416,6 +468,7 @@ export function PressRow(props: {
   actions?: JSX.Children
   aside?: JSX.Children
   below?: JSX.Element | null
+  dimColor?: boolean
   onPress: OnPress
   children?: JSX.Children
 }) {
@@ -452,7 +505,7 @@ export function PressRow(props: {
     </Box>
   )
   const height = props.height ?? ROW_HEIGHT
-  const button = <RowButton kit={kit} id={id} name={name} lines={below ? 2 : height} onPress={onPress} />
+  const button = <RowButton kit={kit} id={id} name={name} lines={below ? 2 : height} dimColor={props.dimColor} onPress={onPress} />
   if (below) {
     return (
       <Box key={row} flexDirection="column" paddingLeft={indent ?? 1} paddingRight={1}>

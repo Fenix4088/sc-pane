@@ -15,7 +15,7 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 **Drawing**
 
 - An icon on its own is `Icon` (`hooks/ui/common.tsx`), wherever `kit.Svg` exists, with its glyph as the fallback. At the start of a line of text it is `LeadIcon`, which takes the glyph as its child.
-- An icon in a Button is always `IconButton` (`common.tsx`); never build one by hand. A call gives the icon's name (`icon="plus"`), then `text` for the word beside it or `name` for what a screen reader says when there is no word ("Refresh", "Stage all"). Refresh and Back are ready-made: `RefreshButton`, `BackButton`.
+- An icon in a Button is always `IconButton` (`common.tsx`); never build one by hand. A call gives the icon's name (`icon="plus"`), then `text` for the word beside it or `name` for what a screen reader says when there is no word ("Refresh", "Stage all"). Refresh and Back are ready-made: `RefreshButton`, `BackButton`. The one exception is `PickerButton`, a button that opens a branch list: it looks like the app's own Select, with its caret after the words.
 - Each button icon's glyph and motion are written once, in `BUTTON_ICON` (`hooks/constants.ts`). Pass `glyph` only where one icon stands for two glyphs (Next, `›`). Where no glyph says what the icon does, it is `null`, and the terminal and VS Code draw the button's `name` (View file, Copy path).
 - The terminal and VS Code draw the glyph, then the word, because VS Code draws a Button's label alone and the terminal draws no `Svg`.
 - **With no word**, a desktop draws the icon alone: no ground, 16 px (14 px in a file's or folder's row), moving while the pointer is on it. The icon lies under an empty Button, because a Button can neither swap nor move what it holds.
@@ -38,7 +38,7 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | Lucide icon | Means | Glyph elsewhere | Where |
 |---|---|---|---|
 | [`git-branch`](https://lucide.dev/icons/git-branch) | Branch | ⎇ | Branch picker |
-| [`check`](https://lucide.dev/icons/check) | Done, passed | ✓ | "Working tree clean"; the status line's result; a hook's "Passed"; Copy path once it has copied (Copied elsewhere) |
+| [`check`](https://lucide.dev/icons/check) | Done, passed | ✓ | "Working tree clean"; the status line's result; the branch checked out or picked in a branch list; a hook's "Passed"; Copy path once it has copied (Copied elsewhere) |
 | [`folder`](https://lucide.dev/icons/folder) | Folder | none | Folder rows in the tree view and on Harness |
 | [`rotate-cw`](https://lucide.dev/icons/rotate-cw) | Read again | ↻ | Refresh on every tab |
 | [`refresh-cw`](https://lucide.dev/icons/refresh-cw) | Sync with the remote | ↻ | Sync |
@@ -52,7 +52,7 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | [`minus`](https://lucide.dev/icons/minus) | Unstage | − | File row, folder row, Unstage all, the diff view's Unstage |
 | [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes; abort an operation | ↺ | File row, Discard all, the diff view's Discard, Abort (FR-OP-2) |
 | [`trash-2`](https://lucide.dev/icons/trash-2) | Delete the file | ↺ | An untracked file's row and the diff view's Delete, since both delete it |
-| [`chevron-down`](https://lucide.dev/icons/chevron-down) | Open, or opens a menu | ▾ | Commit menu; an open folder; a hook's open output |
+| [`chevron-down`](https://lucide.dev/icons/chevron-down) | Open, or opens a menu | ▾ | Commit menu; the buttons that open a branch list (the branch, a `⋯` form's, the Graph's scope); an open folder; a hook's open output |
 | [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Checkpoints, Pull requests) |
 | [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff views' Previous (Source Control, Checkpoints, Pull requests) |
 | [`arrow-left`](https://lucide.dev/icons/arrow-left) | Back | ‹ | Back in the diff views, in View file, in an open checkpoint, in an open pull request and in the `⋯` menu's Branches list |
@@ -69,7 +69,8 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | `⇄` in a ref label | It sits inside a label that is coloured, measured and cut as text (FR-GR-5). |
 | `M A D R U !` | Git's own status letters. |
 | `+12 −4` line counts | Numbers with a sign, not actions. |
-| `↵` beside the message box | The engine takes text only there (OPEN-12). |
+| `↵` beside the message box and the branch search | The engine takes text only there (OPEN-12). |
+| `↵` on a row of the branch list | It names the key that picks that row, and matches the one beside the field. |
 | Tabs | Decided on 23 December 2026, when there were four: words alone. Few of them have an icon people know, and icons would take over 90 px more, so the tabs would wrap in more panes. |
 | **Open in browser** on a pull request | It is the engine's `Link`, which takes text only. |
 | Menu commands, Commit, Amend, Apply, Pop, Drop, Check out, Copy and other worded buttons | The words say it, and the boards draw them without icons. |

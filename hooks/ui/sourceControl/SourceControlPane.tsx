@@ -2,10 +2,19 @@
 // sections. Components below it get data and handlers only, never `$` (the validator refuses it in props).
 import type { EngineInterface } from 'claude-code'
 
-import type { FileChange, MoreMenu as MoreGroup, Operation, PaneUi, Prompt, Repo, Stash } from '../../../types'
+import type { FileChange, MoreMenu as MoreGroup, OpenBranchList, Operation, PaneUi, Prompt, Repo, Stash } from '../../../types'
 import { saveNamed, showCheckpointsTab } from '../../actions/checkpoints'
 import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
-import { deleteBranch, createBranch, mergeBranch, renameBranch, switchBranch } from '../../actions/branch'
+import {
+  branchListActions,
+  createBranch,
+  deleteBranch,
+  mergeBranch,
+  openBranchList,
+  pickFormBranch,
+  renameBranch,
+  switchBranch,
+} from '../../actions/branch'
 import { discardAll, discardFile, stageAll, stageDir, stageFile, unstageAll, unstageDir, unstageFile } from '../../actions/files'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { showHarnessTab } from '../../actions/harness'
@@ -18,13 +27,14 @@ import { generate } from '../../actions/message'
 import { abortOperation } from '../../actions/operation'
 import { fetchAll, fetchPrune, pull, pullRebase, push, sync } from '../../actions/remote'
 import { dropStash, restoreStash, stash } from '../../actions/stash'
-import { GAP, GENERATING, REPO_CONFIG, SAVING_CHECKPOINT, SUBJECT_LIMIT } from '../../constants'
+import { GAP, GENERATING, MENU_TOP, REPO_CONFIG, SAVING_CHECKPOINT, SUBJECT_LIMIT } from '../../constants'
+import { branchOptions, currentOption, formOptions, isBranchListCut } from '../../helpers/branches'
 import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { diffOrder, type DiffSide } from '../../helpers/diff'
 import { hooksWouldRun, isTrustNeeded, trustQuestion } from '../../helpers/gitHooks'
 import { abortLabel, abortQuestion, operationId } from '../../helpers/operation'
-import { draftOf, errorText, plural, splitPath } from '../../helpers/text'
-import { plainOnTerminal, shortcut } from '../../helpers/view'
+import { draftOf, errorText, plural, printable, splitPath } from '../../helpers/text'
+import { branchListRoom, menuRoom, plainOnTerminal, shortcut } from '../../helpers/view'
 import {
   clearNotice,
   editPrompt,
@@ -35,13 +45,14 @@ import {
   setUi,
 } from '../../store'
 import type { ConfigOptions, Kit, OnPress, StashMode } from '../../types'
-import { ConfirmCard, IconButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
-import { BranchSection, type BranchActions } from './BranchSection'
+import { BranchList } from '../BranchList'
+import { ConfirmCard, IconButton, MenuCard, RefreshButton, TopBar, Toast, type TabActions } from '../common'
+import { BranchSection, remoteMenu, syncHint, type BranchActions } from './BranchSection'
 import { Changes, CleanTree, type ChangesActions } from './Changes'
 import { CommitList } from './CommitList'
-import { CommitSection, type CommitActions } from './CommitSection'
+import { CommitSection, commitMenu, type CommitActions } from './CommitSection'
 import { DiffView, type DiffActions } from './DiffView'
-import { MoreMenu, type MoreActions } from './MoreMenu'
+import { MoreMenu, moreGroups, type MoreActions } from './MoreMenu'
 import { OperationBlock } from './OperationBlock'
 import { Stashes, type StashActions } from './Stashes'
 
@@ -139,7 +150,7 @@ function questionOf(asked: Asked): { text: string; confirmKey: string; cancelKey
   }
 }
 
-export async function drawSourceControl($: EngineInterface, kit: Kit, options: ConfigOptions) {
+export async function drawSourceControl($: EngineInterface, kit: Kit, columns: number, options: ConfigOptions) {
   const { Box, Text } = kit
   const { stored, repo, draft, busy, notice, ui, diff, config, gitHooks } = await readPaneView($)
 
@@ -156,7 +167,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   const isOpen = (id: string) => !ui.collapsed.includes(id)
   const toggle = (id: string) =>
     show({ collapsed: isOpen(id) ? [...ui.collapsed, id] : ui.collapsed.filter(one => one !== id) })
-  const ask = (confirm: string) => show({ confirm, menu: null, more: null })
+  const ask = (confirm: string) => show({ confirm, menu: null, more: null, branchList: null })
   const cancel = show({ confirm: null })
 
   // The tab moves at once and the hooks are read behind it, keeping the status line (a hook's failure and Details).
@@ -242,26 +253,26 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     })().catch(error => setNotice($, 'error', errorText(error)))
   }
 
+  const pickBranch = (value: string) => {
+    void (async () => {
+      await setUi($, { branchList: null })
+      // The one checked out only closes the list, and the last result stays in the status line.
+      if (value !== currentOption(repo)) await run($, 'Switching branch…', () => switchBranch($, value))
+    })()
+  }
+  const branches = branchOptions(repo)
+  // Opens a button's branch list, or closes it when it is open.
+  const toggleList = (place: OpenBranchList['place']): OnPress =>
+    ui.branchList?.place === place ? show({ branchList: null }) : () => void openBranchList($, place)
   const branch: BranchActions = {
-    pick: value => {
-      if (value === 'more') {
-        void setUi($, { branchFilter: '', menu: null, more: null })
-        return
-      }
-      void (async () => {
-        await setUi($, { branchFilter: null })
-        await run($, 'Switching branch…', () => switchBranch($, value))
-      })()
-    },
-    search: value => void setUi($, { branchFilter: value }),
-    closeSearch: show({ branchFilter: null }),
+    toggleList: toggleList('switch'),
     publish: hookAct('push', 'Publishing…'),
     fetch: act('Fetching…', () => fetchAll($)),
     sync: hookAct('sync'),
     pull: act('Pulling…', () => pull($)),
     push: hookAct('push'),
     pushNoHooks: hookAct('push-no-hooks'),
-    toggleRemoteMenu: show({ menu: ui.menu === 'remote' ? null : 'remote', more: null, prompt: null }),
+    toggleRemoteMenu: show({ menu: ui.menu === 'remote' ? null : 'remote', more: null, prompt: null, branchList: null }),
   }
 
   const commit: CommitActions = {
@@ -274,7 +285,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     },
     generate: act(GENERATING, () => generate($, options)),
     commit: hookAct('commit'),
-    toggleMenu: show({ menu: ui.menu === 'commit' ? null : 'commit', more: null, prompt: null }),
+    toggleMenu: show({ menu: ui.menu === 'commit' ? null : 'commit', more: null, prompt: null, branchList: null }),
     commitAll: hookAct('commit-all'),
     commitNoHooks: hookAct('commit-no-hooks'),
     commitAndPush: hookAct('commit-push'),
@@ -286,7 +297,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   // A file's diff shows in place of the lists (FR-DIFF-1); a question, menu or form left open is put away.
   const openDiffOf = (side: DiffSide, path: string): OnPress => () => {
     void (async () => {
-      await setUi($, { confirm: null, menu: null, more: null, prompt: null, branchFilter: null })
+      await setUi($, { confirm: null, menu: null, more: null, prompt: null, branchList: null })
       await openDiff($, side, path)
     })().catch(error => setNotice($, 'error', errorText(error)))
   }
@@ -323,8 +334,8 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
   }
 
   const more: MoreActions = {
-    open: (group: MoreGroup | null): OnPress => show({ more: group, prompt: null, confirm: null, menu: null }),
-    openPrompt: prompt => show({ prompt, more: null, confirm: null }),
+    open: (group: MoreGroup | null): OnPress => show({ more: group, prompt: null, confirm: null, menu: null, branchList: null }),
+    openPrompt: prompt => show({ prompt, more: null, confirm: null, branchList: null }),
     tell,
     pull: act('Pulling…', () => pull($)),
     push: hookAct('push'),
@@ -334,16 +345,11 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     fetchPrune: act('Fetching…', () => fetchPrune($)),
     saveCheckpoint: act(SAVING_CHECKPOINT, () => saveNamed($)),
     restoreLatest: (ref, pop) => act(pop ? 'Restoring the stash…' : 'Applying the stash…', () => restoreStash($, ref, pop)),
-    pickChoice: value => {
-      if (value === 'more') {
-        void setNotice($, 'error', 'Only the most recent branches fit here: switch to the one you want first, then use New branch….')
-        return
-      }
-      void editPrompt($, { choice: value })
-    },
+    toggleList: toggleList('form'),
+    list: branchListActions($, formOptions(repo, ui.prompt?.kind), value => void pickFormBranch($, value, ui.prompt?.kind === 'createFrom')),
     editText: value => void editPrompt($, { text: value }),
     submit: submitPrompt,
-    closePrompt: show({ prompt: null }),
+    closePrompt: show({ prompt: null, branchList: null }),
     toggleView: show({ view: isTree ? 'list' : 'tree', more: null }),
     createConfig: config.hasRepoFile
       ? tell(`${REPO_CONFIG} already exists in this repository.`)
@@ -410,25 +416,45 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
     )
   }
 
-  // On desktop the ⋯ menu's lists float over the content instead of pushing it down; a form, and every menu on
-  // the terminal, stays in the flow (OPEN-9).
+  // On desktop every menu floats over the content instead of pushing it down; a form, and every menu on the terminal,
+  // stays in the flow (FR-MENU-1).
   const isMenuFloating = kit.isDesktop && ui.prompt === null
-  const moreMenu = (
-    <MoreMenu
+  const moreProps = {
+    kit,
+    repo,
+    group: ui.more,
+    prompt: ui.prompt,
+    branchList: ui.branchList,
+    view: ui.view,
+    hasConfigFile: config.hasRepoFile,
+    canPushWithoutHooks: hooks.push,
+    actions: more,
+  }
+  const moreMenu = <MoreMenu {...moreProps} />
+  const commitGroups = ui.menu === 'commit' ? commitMenu(repo, commit, hooks.commit) : null
+  const commitCard = commitGroups && <MenuCard kit={kit} groups={commitGroups} top={MENU_TOP.md} />
+  const remoteCard = ui.menu === 'remote' && isOutOfSync && (
+    <MenuCard kit={kit} groups={remoteMenu(branch, hooks.push)} top={MENU_TOP.xs} />
+  )
+  const hint = syncHint(repo)
+
+  const list = (
+    <BranchList
       kit={kit}
-      repo={repo}
-      group={ui.more}
-      prompt={ui.prompt}
-      view={ui.view}
-      hasConfigFile={config.hasRepoFile}
-      canPushWithoutHooks={hooks.push}
-      isFloating={isMenuFloating}
-      actions={more}
+      place="switch"
+      open={ui.branchList}
+      options={branches}
+      picked={currentOption(repo)}
+      pickedAs="checked out"
+      isCut={isBranchListCut(repo)}
+      columns={columns}
+      actions={branchListActions($, branches, pickBranch)}
     />
   )
 
-  // Areas sit further apart than the rows inside them (`GAP`). Everything under the top bar is one Box, so a floating
-  // menu can be its last child: placed at its top, painted over the rest.
+  // Areas sit further apart than the rows inside them (`GAP`). What floats is painted over what comes before it alone, so
+  // it is the last child of a Box that holds all it can cover: everything under the top bar for the ⋯ menu and the
+  // branch list, what is under Sync's row for Sync's menu, and what is under the commit button for the commit menu.
   return (
     <Box flexDirection="column" gap={GAP.area}>
       <TopBar kit={kit} tab="changes" actions={tabs}>
@@ -440,70 +466,87 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, options: C
           name="More actions"
           plain={plainOnTerminal(kit)}
           hotkey={shortcut(kit, 'm')}
-          onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null })}
+          onPress={show({ more: ui.more ? null : 'main', prompt: null, confirm: null, menu: null, branchList: null })}
         />
       </TopBar>
-      <Box flexDirection="column" gap={GAP.area}>
+      <Box
+        key="content"
+        flexDirection="column"
+        gap={GAP.area}
+        minHeight={branchListRoom(kit, 'switch', ui.branchList, branches.length) ?? menuRoom(kit, moreGroups(moreProps))}
+      >
         {!isMenuFloating && moreMenu}
-        <BranchSection
-          kit={kit}
-          repo={repo}
-          filter={typeof ui.branchFilter === 'string' ? ui.branchFilter : null}
-          isRemoteMenuOpen={ui.menu === 'remote' && isOutOfSync}
-          canPushWithoutHooks={hooks.push}
-          actions={branch}
-        />
-        {repo.operation && <OperationBlock kit={kit} repo={repo} onAbort={ask(`abort:${operationId(repo.operation)}`)} />}
-        <CommitSection
-          kit={kit}
-          repo={repo}
-          draft={draft}
-          subjectLimit={config.settings?.subjectMaxLength ?? SUBJECT_LIMIT}
-          isGenerating={isGenerating}
-          isMenuOpen={ui.menu === 'commit'}
-          canCommitWithoutHooks={hooks.commit}
-          actions={commit}
-        />
-        {toast}
-        {questionCard}
-        {hasChanges ? (
-          <Changes
-            kit={kit}
-            staged={repo.staged}
-            unstaged={repo.unstaged}
-            collapsed={ui.collapsed}
-            isTree={isTree}
-            actions={changes}
-          />
-        ) : (
-          <CleanTree kit={kit} isCompact={isOutOfSync} />
-        )}
-        {isOutOfSync && (
-          <Box flexDirection="column" gap={kit.isDesktop ? GAP.area : 'sm'}>
-            <CommitList
+        <Box flexDirection="column" gap={hint ? GAP.list : GAP.area}>
+          <BranchSection kit={kit} repo={repo} actions={branch}>
+            {!kit.isDesktop && list}
+          </BranchSection>
+          <Box key="below-remote" flexDirection="column" gap={GAP.area}>
+            {hint && (
+              <Box flexDirection="column">
+                {!kit.isDesktop && remoteCard}
+                <Text size="footnote" dimColor>
+                  {printable(hint)}
+                </Text>
+              </Box>
+            )}
+            {repo.operation && <OperationBlock kit={kit} repo={repo} onAbort={ask(`abort:${operationId(repo.operation)}`)} />}
+            <CommitSection
               kit={kit}
-              id="incoming"
-              title="Incoming"
-              count={repo.behind}
-              commits={repo.incoming}
-              direction="in"
-              isOpen={isOpen('incoming')}
-              onToggle={toggle('incoming')}
-            />
-            <CommitList
-              kit={kit}
-              id="outgoing"
-              title="Outgoing"
-              count={repo.ahead}
-              commits={repo.outgoing}
-              direction="out"
-              isOpen={isOpen('outgoing')}
-              onToggle={toggle('outgoing')}
-            />
+              repo={repo}
+              draft={draft}
+              subjectLimit={config.settings?.subjectMaxLength ?? SUBJECT_LIMIT}
+              isGenerating={isGenerating}
+              actions={commit}
+            >
+              {!kit.isDesktop && commitCard}
+            </CommitSection>
+            <Box key="below-commit" flexDirection="column" gap={GAP.area} minHeight={menuRoom(kit, commitGroups, MENU_TOP.md)}>
+              {toast}
+              {questionCard}
+              {hasChanges ? (
+                <Changes
+                  kit={kit}
+                  staged={repo.staged}
+                  unstaged={repo.unstaged}
+                  collapsed={ui.collapsed}
+                  isTree={isTree}
+                  actions={changes}
+                />
+              ) : (
+                <CleanTree kit={kit} isCompact={isOutOfSync} />
+              )}
+              {isOutOfSync && (
+                <Box flexDirection="column" gap={kit.isDesktop ? GAP.area : 'sm'}>
+                  <CommitList
+                    kit={kit}
+                    id="incoming"
+                    title="Incoming"
+                    count={repo.behind}
+                    commits={repo.incoming}
+                    direction="in"
+                    isOpen={isOpen('incoming')}
+                    onToggle={toggle('incoming')}
+                  />
+                  <CommitList
+                    kit={kit}
+                    id="outgoing"
+                    title="Outgoing"
+                    count={repo.ahead}
+                    commits={repo.outgoing}
+                    direction="out"
+                    isOpen={isOpen('outgoing')}
+                    onToggle={toggle('outgoing')}
+                  />
+                </Box>
+              )}
+              <Stashes kit={kit} stashes={repo.stashes} isOpen={isOpen('stashes')} actions={stashes} />
+              {kit.isDesktop && commitCard}
+            </Box>
+            {kit.isDesktop && remoteCard}
           </Box>
-        )}
-        <Stashes kit={kit} stashes={repo.stashes} isOpen={isOpen('stashes')} actions={stashes} />
+        </Box>
         {isMenuFloating && moreMenu}
+        {kit.isDesktop && list}
       </Box>
     </Box>
   )

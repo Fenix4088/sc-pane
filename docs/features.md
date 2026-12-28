@@ -38,9 +38,11 @@ One line of status text shows what is running, then how it went. **Dismiss** cle
 
 ### Branch and remote
 
-Pick a branch from the list at the top to switch to it. Picking a remote branch makes a local one that tracks it. Uncommitted changes come with you, and if git refuses the switch, its reason shows. With more than 64 branches the list ends in **More branches…**, which opens a search.
+Pick a branch from the list at the top to switch to it. Picking a remote branch makes a local one that tracks it. Uncommitted changes come with you, and if git refuses the switch, its reason shows.
 
-The line under the list says how the branch stands against its remote: up to date, ahead, behind, diverged, not published, or no branch checked out. The buttons follow from that:
+The list opens on a search field, ready to type in. It filters as you type: `sbx login` finds every branch with both words in its name, and Enter switches to the first one listed. Your current branch comes first, then your local ones and the remote ones, most recently updated first. Ten show to begin with, and **Show more** adds twenty. The search covers your 1,000 most recent local branches and as many remote ones.
+
+The line under the branch says how it stands against its remote: up to date, ahead, behind, diverged, not published, or no branch checked out. The buttons follow from that:
 
 | Button | When | What it does |
 |---|---|---|
@@ -168,6 +170,8 @@ The three that stash ask for an optional message.
 - **Merge into this branch…** merges a local or remote branch into the current one.
 - **Create config file** writes a starter `.claude/sc-pane.json`, unless the repository has one.
 
+Where a form takes a branch, press the one it shows to open the same [searchable list](#branch-and-remote) as the branch at the top. The form's action is hidden until you have picked.
+
 A command that can't run is dimmed; press it to see why.
 
 ## Checkpoints
@@ -211,7 +215,7 @@ To save fewer, more or none automatically, set `checkpoints` in [`sc-pane.json`]
 
 The commit history, 50 commits at a time (**Load more** adds 50), with a coloured lane for each branch. The checked-out commit is hollow. Labels mark branches and tags; `main ⇄ origin` is a local branch and its remote at the same commit.
 
-The list at the top chooses which history to draw: your branch with its upstream and the default branch, all branches, or one more branch beside the default set.
+The list at the top chooses which history to draw: your branch with its upstream and the default branch, all branches, or one more branch beside the default set. It is searched like the [branch list](#branch-and-remote).
 
 Press a commit to open it under its row: hash, author, age, full message and changed files with line counts. Then:
 

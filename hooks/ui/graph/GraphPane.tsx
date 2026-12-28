@@ -3,6 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { GraphCommit, GraphState } from '../../../types'
+import { branchListActions, openBranchList } from '../../actions/branch'
 import { showCheckpointsTab } from '../../actions/checkpoints'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { showHarnessTab } from '../../actions/harness'
@@ -19,18 +20,20 @@ import {
   setGraphScope,
 } from '../../actions/graph'
 import { MAX_LANES } from '../../constants'
-import { graphScopeOptions, refPills, remoteNames } from '../../helpers/branches'
+import { graphScopeOptions, isBranchListCut, optionText, refPills, remoteNames } from '../../helpers/branches'
 import { layoutLanes } from '../../helpers/lanes'
-import { errorText } from '../../helpers/text'
+import { errorText, printable } from '../../helpers/text'
+import { branchListRoom, isListFloating } from '../../helpers/view'
 import { clearNotice, readGraphView, run, setGraph, setNotice, setUi } from '../../store'
 import type { Kit } from '../../types'
-import { RefreshButton, TopBar, Toast, type TabActions } from '../common'
+import { BranchList } from '../BranchList'
+import { PickerButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { CommitPanel, OpenCommit, type CommitPanelActions } from './CommitPanel'
 import { GraphRow } from './GraphRow'
 
 export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
-  const { Box, Text, Button, Select } = kit
-  const { stored, repo, graph, busy, notice } = await readGraphView($)
+  const { Box, Text, Button } = kit
+  const { stored, repo, graph, busy, notice, branchList } = await readGraphView($)
 
   const act = (label: string, action: () => Promise<void>) => () => {
     void run($, label, action)
@@ -39,7 +42,14 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   const quietly = (action: () => Promise<void>) => () => {
     void action().catch(error => setNotice($, 'error', errorText(error)))
   }
-  const edit = (change: Partial<GraphState>) => quietly(() => setGraph($, change))
+  const closeList = () => setUi($, { branchList: null })
+  // Opening a commit, its form or its question puts the branch list away, as an action does.
+  const leavingList = (action: () => Promise<void>) =>
+    quietly(async () => {
+      if (branchList) await closeList()
+      await action()
+    })
+  const edit = (change: Partial<GraphState>) => leavingList(() => setGraph($, change))
   const reread = act('Reading history…', () => refreshGraph($))
 
   // The tab moves at once and the hooks are read behind it, keeping the status line (a hook's failure and Details).
@@ -73,11 +83,28 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   }
 
   const scopeOptions = graphScopeOptions(repo)
-  const scope = scopeOptions.some(option => option.value === graph.scope) ? graph.scope : 'auto'
-  const pickScope = (value: string) => {
-    if (value !== 'more') quietly(() => setGraphScope($, value))()
-  }
-  const select = (hash: string) => quietly(() => selectCommit($, hash))
+  // A branch that is gone, or older than the ones kept, falls back to the first scope.
+  const scope = scopeOptions.find(option => option.value === graph.scope) ?? scopeOptions[0]
+  const scopeText = scope ? printable(optionText(scope)) : ''
+  const toggleScopes = quietly(() => (branchList?.place === 'scope' ? closeList() : openBranchList($, 'scope')))
+  const pickScope = (value: string) =>
+    quietly(async () => {
+      await closeList()
+      if (value !== graph.scope) await setGraphScope($, value)
+    })()
+  const select = (hash: string) => leavingList(() => selectCommit($, hash))
+  const scopeList = (
+    <BranchList
+      kit={kit}
+      place="scope"
+      open={branchList}
+      options={scopeOptions}
+      picked={scope?.value ?? ''}
+      isCut={isBranchListCut(repo)}
+      columns={columns}
+      actions={branchListActions($, scopeOptions, pickScope)}
+    />
+  )
 
   const panelActions = (commit: GraphCommit): CommitPanelActions => ({
     startNaming: edit({ naming: '', confirm: null }),
@@ -105,59 +132,63 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
   return (
     <Box flexDirection="column" gap="md">
       {topBar}
-      <Box flexDirection="row" gap="sm" alignItems="center" justifyContent="space-between">
-        {Select ? (
-          <Select key="graph-scope" options={scopeOptions} value={scope} onSelect={pickScope} />
+      <Box key="content" flexDirection="column" gap="md" minHeight={branchListRoom(kit, 'scope', branchList, scopeOptions.length)}>
+        <Box flexDirection="row" gap="sm" alignItems="center" justifyContent="space-between">
+          <Box flexShrink={1}>
+            <PickerButton kit={kit} id="graph-scope" name={`Show: ${scopeText}`} text={scopeText} onPress={toggleScopes} />
+          </Box>
+          <Box flexShrink={0}>
+            <Text size="footnote" dimColor>
+              {count}
+            </Text>
+          </Box>
+        </Box>
+        {!isListFloating(kit, 'scope') && scopeList}
+        {toast}
+        {commits.length === 0 ? (
+          <Text dimColor>No commits yet.</Text>
         ) : (
-          <Text dimColor>{scopeOptions.find(option => option.value === scope)?.label}</Text>
-        )}
-        <Text size="footnote" dimColor>
-          {count}
-        </Text>
-      </Box>
-      {toast}
-      {commits.length === 0 ? (
-        <Text dimColor>No commits yet.</Text>
-      ) : (
-        <Box flexDirection="column">
-          {commits.map((commit, index) => {
-            const row = (
-              <GraphRow
-                kit={kit}
-                commit={commit}
-                lane={laid[index]}
-                lanes={lanes}
-                pills={refPills(commit.refs, remotes)}
-                columns={columns}
-                onSelect={select(commit.hash)}
-              />
-            )
-
-            return graph.selected === commit.hash ? (
-              <OpenCommit kit={kit} hash={commit.hash}>
-                {row}
-                <CommitPanel
+          <Box flexDirection="column">
+            {commits.map((commit, index) => {
+              const row = (
+                <GraphRow
                   kit={kit}
                   commit={commit}
                   lane={laid[index]}
                   lanes={lanes}
+                  pills={refPills(commit.refs, remotes)}
                   columns={columns}
-                  branch={repo.branch}
-                  graph={graph}
-                  actions={panelActions(commit)}
+                  onSelect={select(commit.hash)}
                 />
-              </OpenCommit>
-            ) : (
-              row
-            )
-          })}
-        </Box>
-      )}
-      {graph.hasMore && (
-        <Box>
-          <Button key="graph-more" label="Load more" dimColor onPress={act('Reading history…', () => loadMoreGraph($))} />
-        </Box>
-      )}
+              )
+
+              return graph.selected === commit.hash ? (
+                <OpenCommit kit={kit} hash={commit.hash}>
+                  {row}
+                  <CommitPanel
+                    kit={kit}
+                    commit={commit}
+                    lane={laid[index]}
+                    lanes={lanes}
+                    columns={columns}
+                    branch={repo.branch}
+                    graph={graph}
+                    actions={panelActions(commit)}
+                  />
+                </OpenCommit>
+              ) : (
+                row
+              )
+            })}
+          </Box>
+        )}
+        {graph.hasMore && (
+          <Box>
+            <Button key="graph-more" label="Load more" dimColor onPress={act('Reading history…', () => loadMoreGraph($))} />
+          </Box>
+        )}
+        {isListFloating(kit, 'scope') && scopeList}
+      </Box>
     </Box>
   )
 }

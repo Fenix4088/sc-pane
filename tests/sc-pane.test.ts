@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On, ProcessRunResult } from 'claude-code'
 
 import { BUTTON, BUTTON_ICON, ICON, INK, PRIMARY, ROUNDED, TINT } from '../hooks/constants'
-import { refPills } from '../hooks/helpers/branches'
+import { isBranchListCut, matchingBranches, noMatchText, refPills } from '../hooks/helpers/branches'
 import {
   checkpointMessage,
   checkpointsLine,
@@ -560,13 +560,13 @@ test('FR-GR-1 to 9 the Graph tab walks the chosen refs and acts on a commit open
     await ui.press({ key: 'graph-cancel' })
     expect(ran(calls, 'switch')).toEqual([['-c', 'hotfix/button', 'ddd4444']])
 
-    await ui.select({ key: 'graph-scope', value: 'all' })
+    await pickFrom(ui, 'graph-scope', 'all')
     expect(graphLogs().at(-1)).toEqual(['--branches', '--remotes', '--'])
-    await ui.select({ key: 'graph-scope', value: 'remote:origin/release/2.3' })
+    await pickFrom(ui, 'graph-scope', 'remote:origin/release/2.3')
     expect(graphLogs().at(-1)).toEqual(['HEAD', 'origin/feature/scm', 'main', 'origin/release/2.3', '--'])
 
     // The scope and tab are session state and outlive this drawing: put them back for the next surface.
-    await ui.select({ key: 'graph-scope', value: 'auto' })
+    await pickFrom(ui, 'graph-scope', 'auto')
     await ui.press({ key: 'tab-changes' })
     expect(await ui.find({ key: 'commit' })).toBeDefined()
     await ui.unmount()
@@ -593,9 +593,9 @@ test('FR-STA-1 FR-MENU-1 the ⋯ menu floats over the content on desktop and sta
       expect(card?.props.position).toBe('absolute')
       expect(card?.props.top).toBe(0)
       expect(card?.props.right).toBe(0)
-      expect(card?.props.backgroundColor).toBe('#1E1F23')
+      expect(card?.props.backgroundColor).toBe('inverseText')
       expect(drawn.indexOf('"key":"stash-untracked"')).toBeGreaterThan(drawn.indexOf('"key":"toggle:changes"'))
-      // A set width and a rule between each of the four groups; each command is its bare label.
+      // A set width and a rule between each of the four groups; each command is a row lit whole, its words under its Button.
       expect(typeof card?.props.width).toBe('number')
       expect(drawn.match(/"─+"/g)?.length).toBe(3)
       expect((await ui.find({ key: 'stash-untracked' }))?.text).toBe('Stash all changes')
@@ -747,8 +747,8 @@ test('FR-BOP-1 to 6 branch commands: create from a base, rename, merge, and dele
     await openBranchCommands(ui)
     await ui.press({ key: 'branch-create-from' })
     // The default branch (origin/HEAD → main) is the starting base.
-    expect((await ui.find({ key: 'prompt-choice' }))?.props.value).toBe('local:main')
-    await ui.select({ key: 'prompt-choice', value: 'remote:origin/release/2.3' })
+    expect(faceOf(await ui.drawn(), 'prompt-choice').label).toBe(surface === 'desktop' ? 'Branch: main' : 'main ▾')
+    await pickFrom(ui, 'prompt-choice', 'remote:origin/release/2.3')
     await ui.input({ key: 'prompt-text', text: 'bad name', kind: 'change' })
     await ui.press({ key: 'prompt-go' })
     expect(await ui.find({ text: '“bad name” is not a valid branch name.' })).toBeDefined()
@@ -756,7 +756,7 @@ test('FR-BOP-1 to 6 branch commands: create from a base, rename, merge, and dele
 
     await openBranchCommands(ui)
     await ui.press({ key: 'branch-create-from' })
-    await ui.select({ key: 'prompt-choice', value: 'remote:origin/release/2.3' })
+    await pickFrom(ui, 'prompt-choice', 'remote:origin/release/2.3')
     await ui.input({ key: 'prompt-text', text: 'feature/x', kind: 'submit' })
     expect(ran(calls, 'switch')).toEqual([['-c', 'feature/x', 'origin/release/2.3']])
 
@@ -773,8 +773,9 @@ test('FR-BOP-1 to 6 branch commands: create from a base, rename, merge, and dele
 
     await openBranchCommands(ui)
     await ui.press({ key: 'branch-delete' })
-    const choices = (await ui.find({ key: 'prompt-choice' }))?.props.options as { value: string }[]
-    expect(choices.map(option => option.value)).toEqual(['local:main'])
+    await ui.press({ key: 'prompt-choice' })
+    expect(listedBranches(await ui.drawn())).toEqual(['local:main'])
+    await ui.press({ key: 'branch-pick:local:main' })
     isMerged = false
     await ui.press({ key: 'prompt-go' })
     expect(await ui.find({ text: /has commits no other branch holds/ })).toBeDefined()
@@ -1034,12 +1035,12 @@ test('NFR-15 a desktop draws Lucide icons, in Buttons too; VS Code keeps glyphs 
     for (const glyph of [/^⎇$/, /^↓$/, /^↑$/]) expect((await ui.find({ text: glyph })) !== undefined).toBe(surface === 'terminal')
     expect(nodesOf(drawn).filter(node => node.type === 'Svg' && !node.props?.alt)).toEqual([])
 
-    // The branch menu's Back is the one command with an icon.
+    // The branch menu's Back is the one command with an icon, in its row on a desktop.
     await ui.press({ key: 'more' })
     await ui.press({ key: 'more-branch' })
-    expect(faceOf(await ui.drawn(), 'more-back')).toEqual(
-      surface === 'desktop' ? { label: 'Back', icons: ['arrowLeft'] } : { label: '‹ Back', icons: [] },
-    )
+    expect(faceOf(await ui.drawn(), 'more-back').label).toBe(surface === 'desktop' ? 'Back' : '‹ Back')
+    const back = nodesOf(await ui.drawn()).find(node => node.props?.key === 'menu-line:more-back')
+    expect(iconsIn(back)).toEqual(surface === 'desktop' ? ['arrowLeft'] : [])
     await ui.press({ key: 'more' })
     await ui.unmount()
   }
@@ -1567,9 +1568,51 @@ test('FR-CHG-7 the tree view groups changes by folder and stages a folder at onc
   }
 })
 
-test('FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent ones and searches the rest', async ($, on) => {
+// Picks a branch as a person does: the button that opens the list, then its row.
+async function pickFrom(ui: Presser, button: string, value: string) {
+  await ui.press({ key: button })
+  await ui.press({ key: `branch-pick:${value}` })
+}
+
+// The branches the open list shows, top to bottom, by the key of the Button that picks each.
+function listedBranches(tree: unknown): string[] {
+  const keys = nodesOf(tree).map(node => node.props?.key ?? '')
+
+  return keys.filter(key => key.startsWith('branch-pick:')).map(key => key.slice('branch-pick:'.length))
+}
+
+test('FR-BR-3 a search takes every word typed, and puts the name typed whole first, then the ones that start with it', () => {
+  const all = [
+    { value: 'detached', label: 'detached HEAD' },
+    { value: 'local:feature/main-menu', label: 'feature/main-menu' },
+    { value: 'local:maintenance', label: 'maintenance' },
+    { value: 'local:main', label: 'main' },
+    { value: 'remote:origin/feature/SBX-123-add-login', label: 'origin/feature/SBX-123-add-login', prefix: '+ ' },
+    { value: 'remote:upstream/main', label: 'upstream/main' },
+  ]
+  const found = (text: string) => matchingBranches(all, text).map(option => option.value)
+
+  expect(found('')).toEqual(all.map(option => option.value))
+  expect(found('  ')).toHaveLength(6)
+  expect(found('main')).toEqual(['local:main', 'remote:upstream/main', 'local:maintenance', 'local:feature/main-menu'])
+  expect(found('sbx login')).toEqual(['remote:origin/feature/SBX-123-add-login'])
+  // What the Graph puts before a name is not part of it.
+  expect(found('+')).toEqual([])
+  expect(found('detached')).toEqual([])
+
+  const repo = (count: number) =>
+    ({ branches: { local: ['main'], remote: Array.from({ length: count }, (_, i) => `origin/b${i}`) } }) as Parameters<typeof isBranchListCut>[0]
+  expect([isBranchListCut(repo(3)), isBranchListCut(repo(1000))]).toEqual([false, true])
+  // Delete offers local branches alone, and none of those were left out.
+  expect(isBranchListCut(repo(1000), true)).toBe(false)
+  expect(noMatchText(' x ', false)).toBe('No branch matches “x”.')
+  expect(noMatchText('x', true)).toBe('No branch matches “x”. Only the 1000 most recent are searched.')
+})
+
+test('FR-BR-3 NFR-1 the branch list opens on its search field, filters as you type, and Enter picks the first match', async ($, on) => {
   configFiles(on)
   const calls: Call[] = []
+  const focused: (string | undefined)[] = []
   const many = Array.from({ length: 90 }, (_, i) => `refs/remotes/origin/bugfix/TICKET-${100 + i}`)
   on('process.run', async (_$, e) => {
     if (e.argv[1] === 'for-each-ref') {
@@ -1579,33 +1622,52 @@ test('FR-BR-3 NFR-1 with more branches than a picker holds, lists the recent one
 
     return fakeGit(calls, () => STATUS)(_$, e)
   })
+  on('ui.focus', { plugin: '*' }, async (_$, e) => {
+    focused.push(e.element)
 
-  for (const surface of SURFACES) {
+    return {}
+  })
+
+  for (const surface of [...SURFACES, 'vscode'] as const) {
     calls.length = 0
+    focused.length = 0
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.press({ key: 'refresh' })
-
-    const options = (await ui.find({ key: 'branch' }))?.props.options as { value: string; label: string }[]
-    expect(options).toHaveLength(64)
-    expect(options[0]).toEqual({ value: 'local:feature/scm', label: 'feature/scm' })
-    expect(options[63]).toEqual({ value: 'more', label: 'More branches… (28 more)' })
-
-    await ui.select({ key: 'branch', value: 'more' })
-    expect(ran(calls, 'switch')).toEqual([])
-    await ui.input({ key: 'branch-filter', text: 'TICKET-18', kind: 'change' })
-    const search = async () => (await ui.find({ key: 'branch-search' }))?.props.options as { value: string; label: string }[]
-    const found = await search()
-    expect(found.map(option => option.value)).toEqual([
-      'pick',
-      ...Array.from({ length: 10 }, (_, i) => `remote:origin/bugfix/TICKET-${180 + i}`),
-    ])
-    expect(found[0]?.label).toBe('10 matches: pick one')
-    await ui.input({ key: 'branch-filter', text: 'TICKET-185', kind: 'change' })
-    expect((await search())[0]?.label).toBe('1 match: pick one')
-
-    await ui.select({ key: 'branch-search', value: 'remote:origin/bugfix/TICKET-185' })
-    expect(ran(calls, 'switch')).toEqual([['--track', 'origin/bugfix/TICKET-185']])
     expect(await ui.find({ key: 'branch-filter' })).toBeUndefined()
+
+    // One press, nothing to scroll: the field is the list's first element and has the cursor.
+    await ui.press({ key: 'branch' })
+    const list = nodesOf(await ui.drawn()).find(node => node.props?.key === 'branch-list')
+    expect(nodesOf(list)[1]?.props?.key).toBe('branch-filter')
+    expect((await ui.find({ key: 'branch-filter' }))?.props.autoFocus).toBe(true)
+    expect(focused).toEqual(['branch-filter'])
+    expect(listedBranches(await ui.drawn())).toEqual([
+      'local:feature/scm',
+      ...Array.from({ length: 9 }, (_, i) => `remote:origin/bugfix/TICKET-${100 + i}`),
+    ])
+
+    // The rest is a press away, and typing starts again from the first rows.
+    expect(faceOf(await ui.drawn(), 'branch-more').label).toBe('Show more (81)')
+    await ui.press({ key: 'branch-more' })
+    expect(listedBranches(await ui.drawn())).toHaveLength(30)
+    await ui.input({ key: 'branch-filter', text: 'TICKET-1', kind: 'change' })
+    expect(listedBranches(await ui.drawn())).toHaveLength(10)
+
+    await ui.input({ key: 'branch-filter', text: 'ticket-18', kind: 'change' })
+    expect(listedBranches(await ui.drawn())).toEqual(Array.from({ length: 10 }, (_, i) => `remote:origin/bugfix/TICKET-${180 + i}`))
+    expect(await ui.find({ key: 'branch-more' })).toBeUndefined()
+    expect(await ui.find({ text: /^↵$/ })).toBeDefined()
+
+    await ui.input({ key: 'branch-filter', text: 'nothing like it', kind: 'change' })
+    expect(await ui.find({ text: 'No branch matches “nothing like it”.' })).toBeDefined()
+    // Enter with no match, or with nothing typed, picks nothing.
+    await ui.input({ key: 'branch-filter', text: 'nothing like it', kind: 'submit' })
+    await ui.input({ key: 'branch-filter', text: '', kind: 'submit' })
+    expect(ran(calls, 'switch')).toEqual([])
+
+    await ui.input({ key: 'branch-filter', text: 'TICKET-185', kind: 'submit' })
+    expect(ran(calls, 'switch')).toEqual([['--track', 'origin/bugfix/TICKET-185']])
+    expect(await ui.find({ key: 'branch-list' })).toBeUndefined()
 
     await ui.unmount()
   }
@@ -1621,25 +1683,339 @@ test('FR-BR-1 FR-BR-2 lists local and remote branches and switches between them'
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.press({ key: 'refresh' })
 
-    const picker = await ui.find({ key: 'branch' })
-    expect(picker?.props.value).toBe('local:feature/scm')
+    expect(faceOf(await ui.drawn(), 'branch')).toEqual(
+      surface === 'desktop' ? { label: 'Branch: feature/scm', icons: ['chevronDown'] } : { label: 'feature/scm ▾', icons: [] },
+    )
+    await ui.press({ key: 'branch' })
     // origin/main and origin/feature/scm have local branches, so only origin/release/2.3 is listed as remote.
-    expect(picker?.props.options).toEqual([
-      { value: 'local:feature/scm', label: 'feature/scm' },
-      { value: 'local:main', label: 'main' },
-      { value: 'remote:origin/release/2.3', label: 'origin/release/2.3 (remote)' },
-    ])
+    expect(listedBranches(await ui.drawn())).toEqual(['local:feature/scm', 'local:main', 'remote:origin/release/2.3'])
 
-    await ui.select({ key: 'branch', value: 'local:feature/scm' })
+    // The one checked out has the tick, and picking it only closes the list.
+    if (surface === 'desktop') expect(faceOf(await ui.drawn(), 'branch-pick:local:feature/scm').label).toBe('feature/scm, checked out')
+    else expect(await ui.find({ text: /^✓$/ })).toBeDefined()
+    await ui.press({ key: 'branch-pick:local:feature/scm' })
     expect(ran(calls, 'switch')).toEqual([])
+    expect(await ui.find({ key: 'branch-list' })).toBeUndefined()
 
-    await ui.select({ key: 'branch', value: 'local:main' })
-    await ui.select({ key: 'branch', value: 'remote:origin/release/2.3' })
+    await ui.press({ key: 'branch' })
+    await ui.press({ key: 'branch-pick:local:main' })
+    await ui.press({ key: 'branch' })
+    await ui.press({ key: 'branch-pick:remote:origin/release/2.3' })
     expect(ran(calls, 'switch')).toEqual([['main'], ['--track', 'origin/release/2.3']])
     expect(await ui.find({ text: /Created release\/2\.3 tracking origin\/release\/2\.3/ })).toBeDefined()
 
     await ui.unmount()
   }
+})
+
+test('FR-BR-3 NFR-16 the branch list floats on a desktop, lights a row at a time, and is the only menu open', async ($, on) => {
+  configFiles(on)
+  on('process.run', fakeGit([], () => STATUS))
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    const isListOpen = async () => (await ui.find({ key: 'branch-list' })) !== undefined
+
+    // Its button opens and closes it.
+    await ui.press({ key: 'branch' })
+    expect(await isListOpen()).toBe(true)
+    const list = (await ui.find({ key: 'branch-list' }))?.props
+    expect(list?.position).toBe(surface === 'desktop' ? 'absolute' : undefined)
+    // A ground that turns with the theme, so the list reads on both.
+    expect(list?.backgroundColor).toBe(surface === 'desktop' ? 'inverseText' : undefined)
+    if (surface === 'desktop') {
+      // Painted over the rest, so it comes last.
+      const keys = nodesOf(await ui.drawn()).map(node => node.props?.key ?? '')
+      expect(keys.indexOf('branch-list')).toBeGreaterThan(keys.indexOf('message'))
+      // The app cuts the pane where its flow ends, so the tab keeps room for the list: three rows here.
+      expect(Number((await ui.find({ key: 'content' }))?.props.minHeight).toFixed(1)).toBe('10.2')
+      // A row's words are under its Button, not in it, so the app's light is the row's only one.
+      const button = nodesOf(await ui.drawn()).find(node => node.type === 'Button' && node.props?.key === 'branch-pick:local:main')
+      expect(button?.props?.label).toBe('main')
+      expect(nodesOf(button).filter(node => node.type === 'Text')).toEqual([])
+    }
+    await ui.press({ key: 'branch' })
+    expect(await isListOpen()).toBe(false)
+    expect((await ui.find({ key: 'content' }))?.props.minHeight).toBeUndefined()
+
+    // Another menu, a question or an action puts it away, and it puts away the ⋯ menu.
+    for (const key of ['more', 'commit-menu', 'remote-menu', 'discard-all', 'fetch']) {
+      await ui.press({ key: 'branch' })
+      expect([key, await isListOpen()]).toEqual([key, true])
+      expect(await ui.find({ key: 'more-branch' })).toBeUndefined()
+      await ui.press({ key })
+      expect([key, await isListOpen()]).toEqual([key, false])
+    }
+    await ui.unmount()
+  }
+})
+
+test('FR-MENU-1 FR-COM-4 FR-REM-3 NFR-16 every dropdown floats under its button in one frame, painted over the rest', async ($, on) => {
+  configFiles(on)
+  let text = STATUS
+  on('process.run', async (_$, e) => fakeGit([], () => text)(_$, e))
+  // The button, a command of its menu, the Box it is the last child of, and where it starts in that Box.
+  const menus = [
+    { button: 'commit-menu', command: 'commit-amend', within: 'below-commit', top: -0.6 },
+    { button: 'remote-menu', command: 'remote-pull', within: 'below-remote', top: -0.2 },
+    { button: 'more', command: 'menu-fetch', within: 'content', top: 0 },
+    { button: 'branch', command: 'branch-pick:local:main', within: 'content', top: 1.6 },
+  ]
+  const frameOf = ({ borderStyle, borderColor, backgroundColor, paddingX, paddingY }: Record<string, unknown>) => [
+    borderStyle,
+    borderColor,
+    backgroundColor,
+    paddingX,
+    paddingY,
+  ]
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    text = STATUS
+    await ui.press({ key: 'refresh' })
+    const keysOf = async () => nodesOf(await ui.drawn()).map(node => node.props?.key ?? '')
+    const closed = await keysOf()
+
+    for (const { button, command, within, top } of menus) {
+      await ui.press({ key: button })
+      const id = button === 'branch' ? 'branch-list' : 'floating-menu'
+      const drawn = nodesOf(await ui.drawn())
+      if (surface === 'desktop') {
+        const card = (await ui.find({ key: id }))?.props ?? {}
+        expect([button, card.position, card.top]).toEqual([button, 'absolute', top])
+        expect(frameOf(card)).toEqual(['round', 'promptBorder', 'inverseText', 'xs', 'xs'])
+        // The app paints what floats over what comes before it alone, so nothing of the Box it is in comes after it.
+        const last = drawn.find(node => node.props?.key === within)?.children?.at(-1) as DrawnNode
+        expect([button, last.props?.key]).toEqual([button, id])
+        // It pushes nothing down: the rest is drawn as it was.
+        const mine = new Set(nodesOf(last))
+        expect(drawn.filter(node => !mine.has(node)).map(node => node.props?.key ?? '')).toEqual(closed)
+        // Each command is a row, its words under its Button.
+        const row = drawn.find(node => node.type === 'Button' && node.props?.key === command)
+        expect(nodesOf(row).filter(node => node.type === 'Text')).toEqual([])
+      } else {
+        expect(await ui.find({ key: 'floating-menu' })).toBeUndefined()
+        expect(drawn.some(node => (node.props as Record<string, unknown> | undefined)?.position === 'absolute')).toBe(false)
+      }
+      await ui.press({ key: button })
+    }
+
+    // In the flow, a menu stands right under the row of its button.
+    if (surface === 'terminal') {
+      await ui.press({ key: 'commit-menu' })
+      const keys = (await keysOf()).filter(key => key !== '')
+      expect(keys.indexOf('commit-all')).toBe(keys.indexOf('commit-menu') + 1)
+      await ui.press({ key: 'remote-menu' })
+      const beside = await keysOf()
+      expect(beside.indexOf('remote-pull')).toBeGreaterThan(beside.indexOf('remote-menu'))
+      expect(beside.indexOf('remote-pull')).toBeLessThan(beside.indexOf('message'))
+      await ui.press({ key: 'remote-menu' })
+    }
+
+    // A clean tree is short, and the app cuts a pane where its flow ends: there is room for the four commands.
+    text = status('+0 -0', [])
+    await ui.press({ key: 'refresh' })
+    const room = async (key: string) => Number((await ui.find({ key }))?.props.minHeight).toFixed(1)
+    expect(await room('below-commit')).toBe('NaN')
+    await ui.press({ key: 'commit-menu' })
+    expect(await room('below-commit')).toBe(surface === 'desktop' ? '5.8' : 'NaN')
+    // Those that can't run are dimmed, and say why when pressed.
+    expect((await ui.find({ key: 'commit-push' }))?.props.dimColor).toBe(true)
+    await ui.press({ key: 'commit-push' })
+    expect(await ui.find({ text: /Nothing to commit|nothing to commit/ })).toBeDefined()
+    // Fourteen commands and three rules.
+    await ui.press({ key: 'more' })
+    expect(await room('content')).toBe(surface === 'desktop' ? '24.6' : 'NaN')
+    await ui.press({ key: 'more' })
+    await ui.unmount()
+  }
+})
+
+test('FR-BR-3 FR-BOP-2 FR-BOP-5 FR-BOP-6 FR-BOP-7 a form finds any branch by search, and acts only on the one in view', async ($, on) => {
+  configFiles(on)
+  const calls: Call[] = []
+  const focused: (string | undefined)[] = []
+  const numbered = (ref: string) => Array.from({ length: 80 }, (_, i) => `${ref}/old-${i}`)
+  on('process.run', async (_$, e) =>
+    e.argv[1] === 'for-each-ref'
+      ? ok(['refs/heads/feature/scm', 'refs/heads/main', ...numbered('refs/heads'), ...numbered('refs/remotes/origin/far'), ''].join('\n'))
+      : fakeGit(calls, () => STATUS)(_$, e),
+  )
+  on('ui.focus', { plugin: '*' }, async (_$, e) => {
+    focused.push(e.element)
+
+    return {}
+  })
+
+  for (const surface of [...SURFACES, 'vscode'] as const) {
+    calls.length = 0
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    const shows = async (key: string) => (await ui.find({ key })) !== undefined
+
+    // The list opens in the form, in the flow. While it is open there is no way to run the form on the branch picked before.
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-delete' })
+    expect(await shows('prompt-go')).toBe(true)
+    focused.length = 0
+    await ui.press({ key: 'prompt-choice' })
+    expect(focused).toEqual(['branch-filter'])
+    expect((await ui.find({ key: 'branch-list' }))?.props.position).toBeUndefined()
+    expect([await shows('prompt-go'), await shows('prompt-cancel')]).toEqual([false, true])
+    // Delete offers local branches, but not the one checked out.
+    expect(faceOf(await ui.drawn(), 'branch-more').label).toBe('Show more (71)')
+    await ui.input({ key: 'branch-filter', text: 'far', kind: 'change' })
+    expect(listedBranches(await ui.drawn())).toEqual([])
+    await ui.input({ key: 'branch-filter', text: 'scm', kind: 'change' })
+    expect(listedBranches(await ui.drawn())).toEqual([])
+    await ui.input({ key: 'branch-filter', text: 'old-79', kind: 'submit' })
+    expect([await shows('branch-list'), await shows('prompt-go')]).toEqual([false, true])
+    expect(ran(calls, 'branch')).toEqual([])
+    await ui.press({ key: 'prompt-go' })
+    expect(ran(calls, 'branch')).toEqual([['-d', 'old-79']])
+
+    // Merge offers remote ones too, and says which it will merge.
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-merge' })
+    await ui.press({ key: 'prompt-choice' })
+    await ui.input({ key: 'branch-filter', text: 'far 79', kind: 'submit' })
+    expect(await ui.find({ text: /^Merges origin\/far\/old-79 into feature\/scm\./ })).toBeDefined()
+    await ui.press({ key: 'prompt-go' })
+    expect(ran(calls, 'merge')).toEqual([['--no-edit', 'origin/far/old-79']])
+
+    // New branch from… keeps the name typed and goes on to it once the base is picked.
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-create-from' })
+    await ui.input({ key: 'prompt-text', text: 'feature/x', kind: 'change' })
+    await ui.press({ key: 'prompt-choice' })
+    expect(await shows('prompt-text')).toBe(false)
+    focused.length = 0
+    await ui.input({ key: 'branch-filter', text: 'old-78', kind: 'submit' })
+    expect(focused).toEqual(['prompt-text'])
+    expect((await ui.find({ key: 'prompt-text' }))?.props.value).toBe('feature/x')
+    await ui.press({ key: 'prompt-go' })
+    expect(ran(calls, 'switch')).toEqual([['-c', 'feature/x', 'old-78']])
+
+    // Cancel closes the list with the form, so the next form starts closed; the branch button's list puts the form away.
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-merge' })
+    await ui.press({ key: 'prompt-choice' })
+    await ui.press({ key: 'prompt-cancel' })
+    expect([await shows('prompt-cancel'), await shows('branch-list')]).toEqual([false, false])
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-merge' })
+    expect(await shows('branch-list')).toBe(false)
+    await ui.press({ key: 'prompt-choice' })
+    await ui.press({ key: 'branch' })
+    expect([await shows('prompt-cancel'), await shows('branch-list')]).toEqual([false, true])
+    await ui.press({ key: 'branch' })
+    await ui.unmount()
+  }
+})
+
+test('FR-GR-1 FR-BR-3 the Graph scope is searched the same way, and reads the history once for a pick', async ($, on) => {
+  configFiles(on)
+  const calls: Call[] = []
+  const many = Array.from({ length: 90 }, (_, i) => `refs/remotes/origin/bugfix/TICKET-${100 + i}`)
+  on('process.run', async (_$, e) => {
+    if (e.argv[1] === 'for-each-ref') return ok(['refs/heads/feature/scm', 'refs/heads/main', ...many, ''].join('\n'))
+    if (e.argv[1] !== 'log' || !e.argv.includes('--graph')) return fakeGit(calls, () => STATUS)(_$, e)
+    calls.push({ argv: e.argv })
+
+    return ok(GRAPH)
+  })
+  const logs = () => calls.filter(call => call.argv.includes('--graph')).map(call => call.argv.slice(call.argv.indexOf('-n') + 2))
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'tab-graph' })
+    await ui.press({ key: 'graph-refresh' })
+    const scope = async () => faceOf(await ui.drawn(), 'graph-scope').label
+    const isListOpen = async () => (await ui.find({ key: 'branch-list' })) !== undefined
+    const named = (text: string) => (surface === 'desktop' ? `Show: ${text}` : `${text} ▾`)
+    expect(await scope()).toBe(named('Current, upstream & default'))
+
+    // The two fixed scopes come first, then the branches, each marked as one to add.
+    await ui.press({ key: 'graph-scope' })
+    expect(listedBranches(await ui.drawn()).slice(0, 4)).toEqual(['auto', 'all', 'local:feature/scm', 'local:main'])
+    expect(await ui.find({ text: '+ main' })).toBeDefined()
+    const list = (await ui.find({ key: 'branch-list' }))?.props
+    expect(list?.position).toBe(surface === 'desktop' ? 'absolute' : undefined)
+    // A short history keeps room for the ten rows; what floats is painted last.
+    expect(Number((await ui.find({ key: 'content' }))?.props.minHeight).toFixed(1)).toBe(surface === 'desktop' ? '20.0' : 'NaN')
+    const keys = nodesOf(await ui.drawn()).map(node => node.props?.key ?? '')
+    expect(keys.indexOf('branch-list') > keys.indexOf('commit:ddd4444')).toBe(surface === 'desktop')
+
+    // Past the 62 a Select could hold.
+    calls.length = 0
+    await ui.input({ key: 'branch-filter', text: 'ticket-189', kind: 'submit' })
+    expect(await scope()).toBe(named('+ origin/bugfix/TICKET-189'))
+    expect(await isListOpen()).toBe(false)
+    expect(logs()).toEqual([['HEAD', 'origin/feature/scm', 'main', 'origin/bugfix/TICKET-189', '--']])
+
+    // Picking the scope that shows only closes the list; opening a commit closes it too.
+    await ui.press({ key: 'graph-scope' })
+    await ui.input({ key: 'branch-filter', text: 'ticket-189', kind: 'submit' })
+    expect([await isListOpen(), logs().length]).toEqual([false, 1])
+    await ui.press({ key: 'graph-scope' })
+    await ui.press({ key: 'commit:ddd4444' })
+    expect(await isListOpen()).toBe(false)
+    await ui.press({ key: 'commit:ddd4444' })
+
+    // It is the Graph's own: the Source Control tab shows none.
+    await ui.press({ key: 'graph-scope' })
+    await ui.press({ key: 'tab-changes' })
+    expect(await isListOpen()).toBe(false)
+    await ui.press({ key: 'tab-graph' })
+    await ui.press({ key: 'graph-refresh' })
+    await pickFrom(ui, 'graph-scope', 'auto')
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+})
+
+test('BR-5 NFR-1 thousands of branches with long names are accepted, and mobile shows the branch alone', async ($, on) => {
+  configFiles(on)
+  const long = 'x'.repeat(120)
+  const refs = Array.from({ length: 1500 }, (_, i) => [`refs/heads/feature/${i}-${long}`, `refs/remotes/origin/bugfix/${i}-${long}`]).flat()
+  on('process.run', async (_$, e) =>
+    e.argv[1] === 'for-each-ref' ? ok(['refs/heads/feature/scm', ...refs, ''].join('\n')) : fakeGit([], () => STATUS)(_$, e),
+  )
+
+  for (const surface of ['desktop', 'terminal', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'refresh' })
+    await ui.press({ key: 'branch' })
+    for (let press = 0; press < 6; press++) await ui.press({ key: 'branch-more' })
+    expect(listedBranches(await ui.drawn())).toHaveLength(130)
+    // Of 1,500 of each kind, the 1,000 most recent are kept.
+    await ui.input({ key: 'branch-filter', text: 'bugfix/999-', kind: 'change' })
+    expect(listedBranches(await ui.drawn())).toHaveLength(1)
+    await ui.input({ key: 'branch-filter', text: 'bugfix/1000-', kind: 'change' })
+    expect(await ui.find({ text: /Only the 1000 most recent are searched\.$/ })).toBeDefined()
+    await ui.press({ key: 'branch' })
+    // In a form and on the Graph too.
+    await openBranchCommands(ui)
+    await ui.press({ key: 'branch-merge' })
+    await ui.press({ key: 'prompt-choice' })
+    await ui.press({ key: 'branch-more' })
+    expect(listedBranches(await ui.drawn())).toHaveLength(30)
+    await ui.press({ key: 'prompt-cancel' })
+    await ui.press({ key: 'tab-graph' })
+    await ui.press({ key: 'graph-scope' })
+    await ui.press({ key: 'branch-more' })
+    expect(listedBranches(await ui.drawn())).toHaveLength(30)
+    await ui.press({ key: 'graph-scope' })
+    await ui.press({ key: 'tab-changes' })
+    await ui.unmount()
+  }
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'mobile' })
+  expect(await ui.find({ key: 'branch' })).toBeUndefined()
+  expect(await ui.find({ text: 'feature/scm' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('FR-CFG-1 parseConfig keeps the settings that pass and reports the rest', () => {

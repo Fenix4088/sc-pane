@@ -1,9 +1,11 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Repo } from '../../types'
-import { UP_TO_DATE } from '../constants'
+import type { OpenBranchList, Repo } from '../../types'
+import { BRANCH_ROWS, BRANCH_ROWS_MORE, PANE, UP_TO_DATE } from '../constants'
 import { broughtIn, failure, git, gitOrThrow } from '../git'
-import { refresh, requireRepo, setNotice, setUi } from '../store'
+import { matchingBranches } from '../helpers/branches'
+import { editBranchList, editPrompt, refresh, requireRepo, setNotice, setUi } from '../store'
+import type { BranchListActions, BranchOption } from '../types'
 import { stoppedOrFailed } from './operation'
 
 // Picker values are `local:<name>` or `remote:<remote>/<name>`; git wants the bare name.
@@ -71,7 +73,41 @@ export async function mergeBranch($: EngineInterface, value: string) {
   await refresh($)
 }
 
-// Values of the branch picker: `local:<name>`, `remote:<remote>/<name>`, or `detached`.
+// Moves the cursor to a field. Each also has `autoFocus`, for a surface that refuses the move, so a refusal is no error.
+async function focusField($: EngineInterface, key: string) {
+  await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
+}
+
+// Opens the branch list under a button and puts the cursor in its search field (FR-BR-3). The branch button's puts away
+// what else is open; a form's belongs to the form.
+export async function openBranchList($: EngineInterface, place: OpenBranchList['place']) {
+  const branchList = { place, filter: '', rows: BRANCH_ROWS }
+  await setUi($, place === 'switch' ? { branchList, menu: null, more: null, prompt: null, confirm: null } : { branchList })
+  await focusField($, 'branch-filter')
+}
+
+// What the list does over these options; `pick` gets the value picked, and closes the list.
+export function branchListActions($: EngineInterface, options: BranchOption[], pick: (value: string) => void): BranchListActions {
+  return {
+    // What is typed starts the list again from its first rows.
+    search: filter => void editBranchList($, () => ({ filter, rows: BRANCH_ROWS })),
+    pickFirst: text => {
+      const first = text.trim() ? matchingBranches(options, text)[0] : undefined
+      if (first) pick(first.value)
+    },
+    pick: value => () => pick(value),
+    showMore: () => void editBranchList($, list => ({ rows: list.rows + BRANCH_ROWS_MORE })),
+  }
+}
+
+// A form's branch, picked: the list closes, and New branch from… goes on to the name.
+export async function pickFormBranch($: EngineInterface, choice: string, hasName: boolean) {
+  await editPrompt($, { choice })
+  await setUi($, { branchList: null })
+  if (hasName) await focusField($, 'prompt-text')
+}
+
+// Values of the branch list: `local:<name>`, `remote:<remote>/<name>`, or `detached`.
 export async function switchBranch($: EngineInterface, value: string) {
   const repo = await requireRepo($)
 

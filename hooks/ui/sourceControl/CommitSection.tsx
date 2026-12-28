@@ -1,11 +1,11 @@
-// COMMIT MESSAGE with Generate beside it, the message box, then the commit split button and its menu
+// COMMIT MESSAGE with Generate beside it, the message box, then the commit split button, and what its menu holds
 // (FR-MSG-1, FR-MSG-2, FR-COM-1 to 5).
 import type { Draft, Repo } from '../../../types'
 import { GENERATING, MESSAGE_PLACEHOLDER, NOTHING_TO_COMMIT } from '../../constants'
 import { messageText, plural } from '../../helpers/text'
 import { rewriteBlock, shortcut } from '../../helpers/view'
 import type { Kit, OnPress } from '../../types'
-import { Caption, IconButton, MenuCard, type MenuEntry } from '../common'
+import { Caption, IconButton, type MenuEntry } from '../common'
 
 export type CommitActions = {
   editMessage: (value: string) => void
@@ -31,10 +31,9 @@ type Props = {
   // The subject length the box warns past: sc-pane.json's message.subjectMaxLength, 72 without it.
   subjectLimit: number
   isGenerating: boolean
-  isMenuOpen: boolean
-  // A pre-commit or commit-msg hook would run, so the menu offers Commit without hooks (FR-HOOK-5).
-  canCommitWithoutHooks?: boolean
   actions: CommitActions
+  // The menu, in the flow under its button; on a desktop it floats and the container draws it.
+  children?: JSX.Children
 }
 
 export function CommitSection(props: Props) {
@@ -45,7 +44,7 @@ export function CommitSection(props: Props) {
       <MessageHeader {...props} />
       <MessageBox {...props} />
       <CommitButton {...props} />
-      {props.isMenuOpen && <CommitMenu {...props} />}
+      {props.children}
     </Box>
   )
 }
@@ -140,37 +139,37 @@ function CommitButton(props: Props) {
   )
 }
 
-// One list, as the design orders it: commit everything, commit and push, commit without hooks when a hook would
-// run, amend, and undo (FR-COM-4, FR-COM-5, FR-HOOK-5).
-function CommitMenu(props: Props) {
-  const { kit, repo, actions } = props
+// The menu ▾ opens: one list, as the design orders it: commit everything, commit and push, commit without hooks when a
+// pre-commit or commit-msg hook would run, amend, and undo (FR-COM-4, FR-COM-5, FR-HOOK-5).
+export function commitMenu(repo: Repo, actions: CommitActions, canCommitWithoutHooks: boolean): MenuEntry[][] {
   const total = repo.staged.length + repo.unstaged.length
   const blocked = rewriteBlock(repo)
   const unlessClean = (press: OnPress) => (total > 0 ? press : actions.tell(NOTHING_TO_COMMIT))
-  const commands: MenuEntry[] = [
-    {
-      id: 'commit-all',
-      label: total > 0 ? `Commit all ${plural(total, 'change')}` : 'Commit all',
-      isBlocked: total === 0,
-      onPress: unlessClean(actions.commitAll),
-    },
-    { id: 'commit-push', label: 'Commit and push', isBlocked: total === 0, onPress: unlessClean(actions.commitAndPush) },
-    ...(props.canCommitWithoutHooks
-      ? [{ id: 'commit-no-hooks', label: 'Commit without hooks', isBlocked: total === 0, onPress: unlessClean(actions.commitNoHooks) }]
-      : []),
-    {
-      id: 'commit-amend',
-      label: 'Amend last commit',
-      isBlocked: blocked !== null,
-      onPress: blocked ? actions.tell(blocked) : actions.amend,
-    },
-    {
-      id: 'commit-undo',
-      label: 'Undo last commit',
-      isBlocked: blocked !== null,
-      onPress: blocked ? actions.tell(blocked) : actions.askUndo,
-    },
-  ]
 
-  return <MenuCard kit={kit} groups={[commands]} isWide />
+  return [
+    [
+      {
+        id: 'commit-all',
+        label: total > 0 ? `Commit all ${plural(total, 'change')}` : 'Commit all',
+        isBlocked: total === 0,
+        onPress: unlessClean(actions.commitAll),
+      },
+      { id: 'commit-push', label: 'Commit and push', isBlocked: total === 0, onPress: unlessClean(actions.commitAndPush) },
+      ...(canCommitWithoutHooks
+        ? [{ id: 'commit-no-hooks', label: 'Commit without hooks', isBlocked: total === 0, onPress: unlessClean(actions.commitNoHooks) }]
+        : []),
+      {
+        id: 'commit-amend',
+        label: 'Amend last commit',
+        isBlocked: blocked !== null,
+        onPress: blocked ? actions.tell(blocked) : actions.amend,
+      },
+      {
+        id: 'commit-undo',
+        label: 'Undo last commit',
+        isBlocked: blocked !== null,
+        onPress: blocked ? actions.tell(blocked) : actions.askUndo,
+      },
+    ],
+  ]
 }

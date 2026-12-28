@@ -17,6 +17,7 @@ import type {
   HarnessState,
   HookRun,
   Notice,
+  OpenBranchList,
   PaneUi,
   Prompt,
   PullFileDiff,
@@ -70,7 +71,10 @@ export type PaneView = {
   gitHooks: GitHooksState
 }
 
-export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'diff' | 'config' | 'gitHooks'> & { graph: GraphState }
+export type GraphView = Omit<PaneView, 'draft' | 'ui' | 'diff' | 'config' | 'gitHooks'> & {
+  graph: GraphState
+  branchList: OpenBranchList | null
+}
 
 // Everything the Source Control pane draws from, in one read.
 export async function readPaneView($: EngineInterface): Promise<PaneView> {
@@ -124,8 +128,9 @@ export async function readGraphView($: EngineInterface): Promise<GraphView> {
   const graph = await readGraphState($)
   const busy = await read($, busyState)
   const notice = await read($, noticeState)
+  const ui: Partial<PaneUi> = await read($, uiState)
 
-  return { stored, repo: isCurrentRepo(stored) ? stored : null, graph, busy, notice }
+  return { stored, repo: isCurrentRepo(stored) ? stored : null, graph, busy, notice, branchList: ui.branchList ?? null }
 }
 
 // The last read of the repository, without reading it again; null when missing or saved in an old shape.
@@ -215,6 +220,11 @@ export async function editPrompt($: EngineInterface, change: Partial<Prompt>) {
   await update($, uiState, ui => (ui.prompt ? { ...ui, prompt: { ...ui.prompt, ...change } } : ui))
 }
 
+// Edits the open branch list; a letter that lands after it closed opens nothing.
+export async function editBranchList($: EngineInterface, change: (list: OpenBranchList) => Partial<OpenBranchList>) {
+  await update($, uiState, ui => (ui.branchList ? { ...ui, branchList: { ...ui.branchList, ...change(ui.branchList) } } : ui))
+}
+
 export async function readDraft($: EngineInterface): Promise<Draft> {
   return read($, draftState)
 }
@@ -229,7 +239,7 @@ export async function run($: EngineInterface, label: string, action: () => Promi
 
   await update($, busyState, () => label)
   await update($, noticeState, () => null)
-  await setUi($, { menu: null, confirm: null, more: null, prompt: null })
+  await setUi($, { menu: null, confirm: null, more: null, prompt: null, branchList: null })
   try {
     await action()
   } catch (error) {

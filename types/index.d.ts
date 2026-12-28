@@ -70,16 +70,20 @@ export type Prompt = {
   choice: string
 }
 
+// The branch list while it is open (FR-BR-3): whose it is (the branch button's, a ⋯ form's, or the Graph scope's), what
+// is typed in its search field, and how many rows it shows. One is open at a time.
+export type OpenBranchList = { place: 'switch' | 'form' | 'scope'; filter: string; rows: number }
+
 // What the pane shows: its tab, the file list as a list or a tree, collapsed sections and folders, the open
 // dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
-// branch search's text while it is open, the ⋯ menu and its form.
+// open branch list, the ⋯ menu and its form.
 export type PaneUi = {
   tab: 'changes' | 'checkpoints' | 'graph' | 'hooks' | 'harness' | 'prs'
   view: 'list' | 'tree'
   collapsed: string[]
   menu: 'commit' | 'remote' | null
   confirm: string | null
-  branchFilter: string | null
+  branchList: OpenBranchList | null
   more: MoreMenu | null
   prompt: Prompt | null
 }

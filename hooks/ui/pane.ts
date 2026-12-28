@@ -18,5 +18,5 @@ export async function drawPane($: EngineInterface, kit: Kit, columns: number, op
   if (tab === 'harness') return drawHarness($, kit)
   if (tab === 'prs') return drawPullRequests($, kit, options)
 
-  return drawSourceControl($, kit, options)
+  return drawSourceControl($, kit, columns, options)
 }

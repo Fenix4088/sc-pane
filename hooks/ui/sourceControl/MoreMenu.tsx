@@ -1,10 +1,12 @@
 // The ⋯ menu: remote and stash commands, Save checkpoint among them, Branches…, the list or tree view and Create config
 // file; the branch commands under Branches…; and the inline form a command opens (FR-MENU-*).
-import type { MoreMenu as MoreGroup, PaneUi, Prompt, Repo } from '../../../types'
+import type { MoreMenu as MoreGroup, OpenBranchList, PaneUi, Prompt, Repo } from '../../../types'
 import { NO_BRANCH_TO_PUSH, PROMPT_GO, PROMPT_TITLE, STASH_LABEL } from '../../constants'
-import { branchOptions, defaultBase, pickerOptions } from '../../helpers/branches'
-import type { BranchOption, Kit, OnPress, StashMode } from '../../types'
-import { MenuCard, type MenuEntry } from '../common'
+import { branchOptions, defaultBase, formOptions, isBranchListCut } from '../../helpers/branches'
+import { printable } from '../../helpers/text'
+import type { BranchListActions, Kit, OnPress, StashMode } from '../../types'
+import { BranchList } from '../BranchList'
+import { MenuCard, PickerButton, type MenuEntry } from '../common'
 
 export type MoreActions = {
   open: (group: MoreGroup | null) => OnPress
@@ -21,7 +23,9 @@ export type MoreActions = {
   restoreLatest: (ref: string, pop: boolean) => OnPress
   // Saves a checkpoint named by branch and time (FR-CKP-5).
   saveCheckpoint: OnPress
-  pickChoice: (value: string) => void
+  // The branch a form acts on: its button opens the branch list, a part of the form (FR-BR-3).
+  toggleList: OnPress
+  list: BranchListActions
   editText: (value: string) => void
   submit: (prompt: Prompt) => void
   closePrompt: OnPress
@@ -36,35 +40,31 @@ type Props = {
   repo: Repo
   group: MoreGroup | null
   prompt: Prompt | null
+  branchList: OpenBranchList | null
   view: PaneUi['view']
   hasConfigFile: boolean
   // A pre-push hook would run, so the remote group offers Push without hooks (FR-HOOK-5).
   canPushWithoutHooks?: boolean
-  // The command lists float over the content (desktop); a form always sits in the flow.
-  isFloating?: boolean
   actions: MoreActions
 }
 
-// The branch lists the commands and forms pick from.
-type Choices = { all: BranchOption[]; others: BranchOption[]; otherLocal: BranchOption[]; base: string }
-
-function choicesOf(repo: Repo): Choices {
-  const all = branchOptions(repo)
-  const others = all.filter(option => option.value !== 'detached' && option.value !== `local:${repo.branch}`)
-
-  return { all, others, otherLocal: others.filter(option => option.value.startsWith('local:')), base: defaultBase(repo, all) }
-}
-
 export function MoreMenu(props: Props) {
-  if (props.prompt) return <PromptForm {...props} prompt={props.prompt} choices={choicesOf(props.repo)} />
-  if (!props.group) return null
+  if (props.prompt) return <PromptForm {...props} prompt={props.prompt} />
+  const groups = moreGroups(props)
 
-  // A group saved by an earlier version of the menu opens the main list.
-  return props.group === 'branch' ? <BranchCommands {...props} choices={choicesOf(props.repo)} /> : <MainCommands {...props} />
+  return groups && <MenuCard kit={props.kit} groups={groups} isRight />
 }
 
-function MainCommands(props: Props) {
-  const { kit, repo, actions } = props
+// The commands of the list that is open, or null while none is or a form is in its place. A group saved by an earlier
+// version of the menu opens the main list.
+export function moreGroups(props: Props): MenuEntry[][] | null {
+  if (props.prompt || !props.group) return null
+
+  return props.group === 'branch' ? branchCommands(props) : mainCommands(props)
+}
+
+function mainCommands(props: Props): MenuEntry[][] {
+  const { repo, actions } = props
   const latest = repo.stashes[0]?.ref
   const noStash = actions.tell('There are no stashes yet.')
   const noUpstream = actions.tell('This branch has no upstream yet: publish it first.')
@@ -116,20 +116,21 @@ function MainCommands(props: Props) {
     { id: 'more-config', label: 'Create config file', isBlocked: props.hasConfigFile, onPress: actions.createConfig },
   ]
 
-  return <MenuCard kit={kit} groups={[remote, stash, branches, view]} isFloating={props.isFloating} />
+  return [remote, stash, branches, view]
 }
 
-function BranchCommands(props: Props & { choices: Choices }) {
-  const { kit, repo, actions, choices } = props
+function branchCommands(props: Props): MenuEntry[][] {
+  const { repo, actions } = props
   const isDetached = repo.branch === 'detached HEAD'
-  const firstOther = choices.others[0]
-  const firstLocal = choices.otherLocal[0]
+  const base = defaultBase(repo, branchOptions(repo))
+  const firstOther = formOptions(repo, 'merge')[0]
+  const firstLocal = formOptions(repo, 'delete')[0]
   const commands: MenuEntry[] = [
     { id: 'branch-create', label: 'New branch…', onPress: actions.openPrompt({ kind: 'create', text: '', choice: '' }) },
     {
       id: 'branch-create-from',
       label: 'New branch from…',
-      onPress: actions.openPrompt({ kind: 'createFrom', text: '', choice: choices.base }),
+      onPress: actions.openPrompt({ kind: 'createFrom', text: '', choice: base }),
     },
     {
       id: 'branch-rename',
@@ -156,54 +157,64 @@ function BranchCommands(props: Props & { choices: Choices }) {
           ? actions.openPrompt({
               kind: 'merge',
               text: '',
-              choice: choices.base !== `local:${repo.branch}` ? choices.base : firstOther.value,
+              choice: base !== `local:${repo.branch}` ? base : firstOther.value,
             })
           : actions.tell('Check out a branch to merge into first.'),
     },
   ]
   const back: MenuEntry[] = [{ id: 'more-back', label: 'Back', isBack: true, onPress: actions.open('main') }]
 
-  return <MenuCard kit={kit} groups={[commands, back]} isFloating={props.isFloating} />
+  return [commands, back]
 }
 
-// The inline form a command opens: a title, a branch Select and/or a text Input, then Cancel and the action.
-function PromptForm(props: Props & { prompt: Prompt; choices: Choices }) {
-  const { Box, Text, Button, Input, Select } = props.kit
-  const { prompt, choices, actions, repo } = props
+// The inline form a command opens: a title, a branch and/or a text Input, then Cancel and the action. While its branch
+// list is open the form is that list and Cancel alone, so the action never runs on a branch other than the one in view.
+function PromptForm(props: Props & { prompt: Prompt }) {
+  const { Box, Text, Button, Input } = props.kit
+  const { kit, prompt, branchList, actions, repo } = props
   const { kind } = prompt
-  const labelOf = (value: string) => choices.all.find(option => option.value === value)?.label ?? value
-  const options =
-    kind === 'delete'
-      ? choices.otherLocal
-      : kind === 'merge'
-        ? choices.others
-        : choices.all.filter(option => option.value !== 'detached')
   const hasChoice = kind === 'createFrom' || kind === 'delete' || kind === 'merge'
+  const isPicking = hasChoice && branchList?.place === 'form'
   const hasText = kind === 'stash' || kind === 'create' || kind === 'createFrom' || kind === 'rename'
+  const choice = printable(prompt.choice.replace(/^(local|remote):/, ''))
 
   return (
     <Box flexDirection="column" gap="sm" borderStyle="round" borderDimColor paddingX={1}>
       <Text weight="semibold">{kind === 'stash' ? (STASH_LABEL[prompt.choice as StashMode] ?? 'Stash') : PROMPT_TITLE[kind]}</Text>
-      {hasChoice && Select && (
-        // At most 64 options (NFR-1); the "more" row names no branch, and picking it explains why.
-        <Select key="prompt-choice" options={pickerOptions(options)} value={prompt.choice} onSelect={actions.pickChoice} />
+      {hasChoice && (
+        <Box flexDirection="row">
+          <Box flexShrink={1}>
+            <PickerButton kit={kit} id="prompt-choice" name={`Branch: ${choice}`} text={choice} onPress={actions.toggleList} />
+          </Box>
+        </Box>
       )}
-      {kind === 'merge' && (
+      {hasChoice && (
+        <BranchList
+          kit={kit}
+          place="form"
+          open={branchList}
+          options={formOptions(repo, kind)}
+          picked={prompt.choice}
+          isCut={isBranchListCut(repo, kind === 'delete')}
+          actions={actions.list}
+        />
+      )}
+      {kind === 'merge' && !isPicking && (
         <Text size="footnote" dimColor>
-          {`Merges ${labelOf(prompt.choice)} into ${repo.branch}. Conflicts, if any, show in Changes marked !.`}
+          {`Merges ${choice} into ${repo.branch}. Conflicts, if any, show in Changes marked !.`}
         </Text>
       )}
-      {kind === 'delete' && (
+      {kind === 'delete' && !isPicking && (
         <Text size="footnote" dimColor>
           Deletes the local branch only. Its remote branch, if any, stays.
         </Text>
       )}
       {kind === 'forceDelete' && (
         <Text size="footnote" color="warning">
-          {`${prompt.choice.replace(/^local:/, '')} has commits no other branch holds. Deleting it anyway loses them.`}
+          {`${choice} has commits no other branch holds. Deleting it anyway loses them.`}
         </Text>
       )}
-      {hasText && Input && (
+      {hasText && !isPicking && Input && (
         <Input
           key="prompt-text"
           placeholder={kind === 'stash' ? 'Message (optional)' : 'Branch name'}
@@ -216,7 +227,7 @@ function PromptForm(props: Props & { prompt: Prompt; choices: Choices }) {
       )}
       <Box flexDirection="row" gap="sm" justifyContent="flex-end">
         <Button key="prompt-cancel" label="Cancel" onPress={actions.closePrompt} />
-        <Button key="prompt-go" label={PROMPT_GO[kind]} variant="primary" onPress={() => actions.submit(prompt)} />
+        {!isPicking && <Button key="prompt-go" label={PROMPT_GO[kind]} variant="primary" onPress={() => actions.submit(prompt)} />}
       </Box>
     </Box>
   )

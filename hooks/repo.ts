@@ -3,8 +3,12 @@ import type { EngineInterface } from 'claude-code'
 import type { Commit, LastCommit, Repo } from '../types'
 import { COMMIT_FORMAT, COMMIT_LIMIT, STASH_FORMAT } from './constants'
 import { failure, git, userEmail } from './git'
+import { STASH_MARKER } from './helpers/conflicts'
 import { parseBranches, parseCommits, parseNumstat, parseStashes, parseStatus, withCounts } from './helpers/parse'
 import { readOperation } from './operation'
+
+// The files with conflicts looked in for a stash's marker: one is enough, and the first may have been resolved by hand.
+const STASH_FILES = 50
 
 // One full read of the repository (FR-READ-*), or null outside a git repository.
 export async function readRepo($: EngineInterface): Promise<Repo | null> {
@@ -62,6 +66,13 @@ export async function readRepo($: EngineInterface): Promise<Repo | null> {
   // What git has open: a merge, cherry-pick, revert or rebase that stopped (FR-OP-1).
   const operation = await readOperation($, root, gitDir, lastCommit?.hash ?? null)
 
+  // Git does not remember that a stash left conflicts, so its own marker is looked for in the files (FR-OP-6).
+  const conflicts = parsed.unstaged.filter(file => file.code === '!').map(file => `:(top,literal)${file.path}`)
+  const isStashConflict =
+    operation === null &&
+    conflicts.length > 0 &&
+    (await git($, ['grep', '-q', '-F', '-e', STASH_MARKER, '--', ...conflicts.slice(0, STASH_FILES)], { cwd })).exitCode === 0
+
   const counted = (result: { exitCode: number; stdout: string } | null) =>
     parseNumstat(result && result.exitCode === 0 ? result.stdout : '')
 
@@ -78,6 +89,7 @@ export async function readRepo($: EngineInterface): Promise<Repo | null> {
     lastCommit,
     remote,
     operation,
+    ...(isStashConflict ? { isStashConflict } : {}),
   }
 }
 

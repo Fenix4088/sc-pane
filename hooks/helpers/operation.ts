@@ -78,17 +78,23 @@ export function operationLine(operation: Operation, repo: Pick<Repo, 'staged' | 
     `${doing}${name ? ` ${name}` : series === 'stays' ? ' a series of commits' : ''}${step ? `, step ${step.at} of ${step.of}` : ''}: ${state}`
   const conflicts = `${plural(repo.conflicts, 'file')} with conflicts`
   const back = `Abort goes back to before the ${noun}.`
+  const them = repo.conflicts === 1 ? 'it' : 'them'
 
   if (kind === 'rebase') {
     return repo.conflicts > 0
-      ? { title: title(conflicts), hint: 'Resolve and stage the files, then run this in a terminal:', command: 'git rebase --continue', after: back }
+      ? {
+          title: title(conflicts),
+          hint: `Let Claude resolve ${them}, or resolve and stage ${them} yourself. Then run this in a terminal:`,
+          command: 'git rebase --continue',
+          after: back,
+        }
       : { title: title('ready to continue'), hint: 'Run this in a terminal:', command: 'git rebase --continue', after: back }
   }
   // The person committed in the middle of a series: git waits to go on with the rest, and Abort undoes nothing.
   const closes = 'Abort closes the series and keeps the commits already made.'
   if (repo.conflicts > 0) {
     const abort = series === 'stays' ? closes : back
-    return { title: title(conflicts), hint: `Resolve the files marked !, stage them, then commit. ${abort}`, command: null, after: null }
+    return { title: title(conflicts), hint: `${resolveHint(repo.conflicts)} ${abort}`, command: null, after: null }
   }
   if (series === 'stays') {
     return { title: title('ready to continue'), hint: 'Run this in a terminal:', command: `git ${kind} --continue`, after: closes }
@@ -104,6 +110,23 @@ export function operationLine(operation: Operation, repo: Pick<Repo, 'staged' | 
   }
 
   return { title: title('nothing to commit'), hint: 'It changes nothing here. Abort to close it.', command: null, after: null }
+}
+
+function resolveHint(count: number): string {
+  const them = count === 1 ? 'it' : 'them'
+
+  return `Let Claude resolve ${them}, or resolve the ${count === 1 ? 'file' : 'files'} marked ! yourself and stage ${them}.`
+}
+
+// The same lines for conflicts with no operation behind them (FR-OP-6): a stash that was put back, or a squashed merge. Git
+// has no abort for either. Null when there are no conflicts.
+export function strayLine(repo: Pick<Repo, 'conflicts' | 'isStashConflict'>): OperationLine | null {
+  if (repo.conflicts === 0) return null
+  const hint = resolveHint(repo.conflicts)
+  const files = plural(repo.conflicts, 'file')
+  if (repo.isStashConflict) return { title: `The stash left conflicts in ${files}`, hint: `${hint} The stash is kept.`, command: null, after: null }
+
+  return { title: `${files} with conflicts`, hint, command: null, after: null }
 }
 
 // The question before an abort (BR-1): what is lost, as git behaves. A merge, cherry-pick or revert resets every staged
@@ -148,7 +171,7 @@ export function refusedAbort(reason: string): string {
 // has no block to look at.
 export function stopText(doing: string, now: Pick<Repo, 'staged' | 'conflicts' | 'operation'>, isElsewhere: boolean): string | null {
   if (now.conflicts > 0) {
-    return `${doing} stopped on conflicts.${isElsewhere ? ' Resolve them or abort on the Source Control tab.' : ''}`
+    return `${doing} stopped on conflicts.${isElsewhere ? ' Resolve them on the Conflicts tab, or abort on Source Control.' : ''}`
   }
   const isEmpty = (now.operation?.kind === 'cherry-pick' || now.operation?.kind === 'revert') && now.staged.length === 0
 

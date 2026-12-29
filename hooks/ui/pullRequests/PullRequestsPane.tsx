@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { FileChange, PullRemote, PullRequest, PullSetup, PullSignal, PullsState, PullView } from '../../../types'
 import { showCheckpointsTab } from '../../actions/checkpoints'
+import { showConflictsTab } from '../../actions/conflicts'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
@@ -23,7 +24,7 @@ import { PULL_HOSTS, setupWords } from '../../helpers/pullHosts'
 import { bodyStart, branchNames, groupPulls, pullAge, pullNumber, sourceLabel, type PullSection } from '../../helpers/pullRequests'
 import { errorText, printable } from '../../helpers/text'
 import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
-import { clearNotice, readPullsView, run, setNotice, setUi } from '../../store'
+import { clearNotice, readHasConflicts, readPullsView, run, setNotice, setUi } from '../../store'
 import type { ConfigOptions, Kit, OnPress } from '../../types'
 import { AgeColumn, BackButton, Caption, Centred, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { ChangedFiles, DiffBody, DiffFileLine, DiffSteps } from '../diffParts'
@@ -56,6 +57,7 @@ export async function drawPullRequests($: EngineInterface, kit: Kit, options: Co
         await run($, 'Reading history…', () => refreshGraph($))
       })()
     },
+    showConflicts: (await readHasConflicts($)) ? quietly(() => showConflictsTab($)) : null,
     showHooks,
     showHarness: quietly(() => showHarnessTab($)),
     showPulls: quietly(() => showPullsTab($)),

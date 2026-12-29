@@ -30,12 +30,14 @@ export type TabActions = {
   showChanges: OnPress
   showCheckpoints: OnPress
   showGraph: OnPress
+  // Null while there is nothing on the Conflicts tab, which then has no place in the bar (FR-RES-1).
+  showConflicts: OnPress | null
   showHooks: OnPress
   showHarness: OnPress
   showPulls: OnPress
 }
 
-// The top bar: the six tabs on the left, wrapping onto more lines when they don't fit, and the tab's own
+// The top bar: the tabs on the left, wrapping onto more lines when they don't fit, and the tab's own
 // buttons on the right, on the first line (FR-PANE-2, FR-PANE-4).
 export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabActions; children?: JSX.Children }) {
   const { Box } = props.kit
@@ -53,6 +55,9 @@ export function TopBar(props: { kit: Kit; tab: PaneUi['tab']; actions: TabAction
           onPress={actions.showCheckpoints}
         />
         <Tab kit={props.kit} id="graph" label="Graph" isCurrent={tab === 'graph'} onPress={actions.showGraph} />
+        {actions.showConflicts && (
+          <Tab kit={props.kit} id="conflicts" label="Conflicts" isCurrent={tab === 'conflicts'} onPress={actions.showConflicts} />
+        )}
         <Tab kit={props.kit} id="hooks" label="Git hooks" isCurrent={tab === 'hooks'} onPress={actions.showHooks} />
         <Tab kit={props.kit} id="harness" label="Harness" isCurrent={tab === 'harness'} onPress={actions.showHarness} />
         <Tab kit={props.kit} id="prs" label="Pull requests" isCurrent={tab === 'prs'} onPress={actions.showPulls} />

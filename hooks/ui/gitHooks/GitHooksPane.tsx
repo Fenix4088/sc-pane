@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { GitHook, GitHooksState, HookRun, HookSettings } from '../../../types'
 import { showCheckpointsTab } from '../../actions/checkpoints'
+import { showConflictsTab } from '../../actions/conflicts'
 import { answerHookTrust, refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
@@ -15,7 +16,7 @@ import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { ageFrom, isRunEvent, RUN_EVENTS, trustQuestion } from '../../helpers/gitHooks'
 import { errorText } from '../../helpers/text'
 import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
-import { clearNotice, readPaneView, run, setNotice, setUi } from '../../store'
+import { clearNotice, readHasConflicts, readPaneView, run, setNotice, setUi } from '../../store'
 import type { ConfigOptions, Kit, OnPress } from '../../types'
 import { ConfirmCard, Icon, IconButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { SectionHeader } from '../sourceControl/SectionHeader'
@@ -115,6 +116,7 @@ export async function drawGitHooks($: EngineInterface, kit: Kit, options: Config
         await run($, 'Reading history…', () => refreshGraph($))
       })()
     },
+    showConflicts: (await readHasConflicts($)) ? quietly(() => showConflictsTab($)) : null,
     showHooks: quietly(() => refreshGitHooks($)),
     showHarness: quietly(() => showHarnessTab($)),
     showPulls: quietly(() => showPullsTab($)),

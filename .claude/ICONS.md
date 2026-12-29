@@ -47,14 +47,14 @@ Every icon in the pane comes from **Lucide** (https://lucide.dev/icons/), versio
 | [`arrow-up`](https://lucide.dev/icons/arrow-up) | To the remote | ↑ | Push; OUTGOING rows; Sync's ahead count |
 | [`cloud-upload`](https://lucide.dev/icons/cloud-upload) | Publish the branch | ↑ | Publish |
 | [`ellipsis`](https://lucide.dev/icons/ellipsis) | More actions | ⋯ | Top bar menu; the menu beside Sync |
-| [`sparkles`](https://lucide.dev/icons/sparkles) | Written by Claude | ✦ | Generate |
+| [`sparkles`](https://lucide.dev/icons/sparkles) | Written by Claude | ✦ | Generate; Resolve all conflicts |
 | [`plus`](https://lucide.dev/icons/plus) | Stage | + | File row, folder row, Stage all, the diff view's Stage |
 | [`minus`](https://lucide.dev/icons/minus) | Unstage | − | File row, folder row, Unstage all, the diff view's Unstage |
-| [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes; abort an operation | ↺ | File row, Discard all, the diff view's Discard, Abort (FR-OP-2) |
+| [`undo-2`](https://lucide.dev/icons/undo-2) | Discard changes; abort an operation; undo | ↺ | File row, Discard all, the diff view's Discard, Abort (FR-OP-2), the Conflicts tab's Undo (FR-RES-11) |
 | [`trash-2`](https://lucide.dev/icons/trash-2) | Delete the file | ↺ | An untracked file's row and the diff view's Delete, since both delete it |
 | [`chevron-down`](https://lucide.dev/icons/chevron-down) | Open, or opens a menu | ▾ | Commit menu; the buttons that open a branch list (the branch, a `⋯` form's, the Graph's scope); an open folder; a hook's open output |
-| [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Checkpoints, Pull requests) |
-| [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff views' Previous (Source Control, Checkpoints, Pull requests) |
+| [`chevron-right`](https://lucide.dev/icons/chevron-right) | Closed; next | ▸ and › | Closed section headings on every tab; a closed folder; a hook's closed output; the diff views' Next (Source Control, Checkpoints, Conflicts, Pull requests) |
+| [`chevron-left`](https://lucide.dev/icons/chevron-left) | Previous | ‹ | The diff views' Previous (Source Control, Checkpoints, Conflicts, Pull requests) |
 | [`arrow-left`](https://lucide.dev/icons/arrow-left) | Back | ‹ | Back in the diff views, in View file, in an open checkpoint, in an open pull request and in the `⋯` menu's Branches list |
 | [`x`](https://lucide.dev/icons/x) | Dismiss | ✕ | The status line |
 | [`file-text`](https://lucide.dev/icons/file-text) | Read the file | View file | Harness: beside an open item's path |

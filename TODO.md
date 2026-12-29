@@ -18,4 +18,9 @@ The pane runs pre-commit, commit-msg and pre-push around its own commits and pus
 - A **Continue** button for a rebase and for a series of cherry-picks or reverts (FR-OP-2). Run `git <operation> --continue` with `GIT_EDITOR=true`, so git keeps each message and never waits for an editor (BR-3), and first the hooks git runs for the commits it makes, once cherry-pick and revert run hooks at all (above).
 - Finish a merge that leaves a clean tree: let Commit run while a merge is open, though there is nothing to commit.
 
+## Conflicts tab (section 4.19, OPEN-52, OPEN-55)
+
+- Resolve by hand: buttons on each conflict of an open file (FR-RES-3) to take one side or both, and a field to type the result, written and staged the way Claude's answers are (`writeAnswers`), with the same Undo.
+- Undo for one file alone, from its row or its open diff (FR-RES-11).
+
 When one is built: add its FR rows and tests, move it out of its OPEN item, and delete it here.

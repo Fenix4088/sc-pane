@@ -9,6 +9,8 @@ import type {
   CheckpointsState,
   CheckpointView,
   ConfigState,
+  ConflictsState,
+  ConflictView,
   Draft,
   FileDiff,
   GitHooksState,
@@ -29,6 +31,7 @@ import type {
 import {
   CHECKPOINTS_START,
   CONFIG_START,
+  CONFLICTS_START,
   GIT_HOOKS_START,
   GRAPH_START,
   HARNESS_START,
@@ -37,7 +40,9 @@ import {
   TRUST_KEY,
   TURNS_START,
 } from './constants'
+import { readPreparedMessage } from './conflicts'
 import { DEFAULT_SETTINGS } from './helpers/config'
+import { hasConflictsTab, isConflictsOver } from './helpers/conflicts'
 import { errorText } from './helpers/text'
 import { isCurrentRepo, readRepo } from './repo'
 
@@ -56,6 +61,8 @@ const pullsState = atom({ plugin: 'sc-pane', key: 'pulls' } as const, PULLS_STAR
 const pullViewState = atom({ plugin: 'sc-pane', key: 'pullView' } as const, null)
 const checkpointsState = atom({ plugin: 'sc-pane', key: 'checkpoints' } as const, CHECKPOINTS_START)
 const checkpointViewState = atom({ plugin: 'sc-pane', key: 'checkpointView' } as const, null)
+const conflictsState = atom({ plugin: 'sc-pane', key: 'conflicts' } as const, CONFLICTS_START)
+const conflictViewState = atom({ plugin: 'sc-pane', key: 'conflictView' } as const, null)
 const turnsState = atom({ plugin: 'sc-pane', key: 'turns' } as const, TURNS_START)
 
 // `stored` is whatever was saved, `repo` the same only when it has the current shape.
@@ -105,13 +112,14 @@ export async function readPaneView($: EngineInterface): Promise<PaneView> {
 export async function readConfigState($: EngineInterface): Promise<ConfigState> {
   const saved: Partial<ConfigState> | null = await read($, configState)
   const config = { ...CONFIG_START, ...saved }
-  // Settings saved by an earlier version may lack the newer keys (`hooks`, `pullHosts`, `checkpoints`).
+  // Settings saved by an earlier version may lack the newer keys (`hooks`, `pullHosts`, `checkpoints`, `conflicts`).
   const settings = config.settings
     ? {
         ...DEFAULT_SETTINGS,
         ...config.settings,
         hooks: { ...DEFAULT_SETTINGS.hooks, ...config.settings.hooks },
         checkpoints: { ...DEFAULT_SETTINGS.checkpoints, ...config.settings.checkpoints },
+        conflicts: { ...DEFAULT_SETTINGS.conflicts, ...config.settings.conflicts },
       }
     : null
 
@@ -141,14 +149,24 @@ export async function storedRepo($: EngineInterface): Promise<Repo | null> {
 }
 
 export async function refresh($: EngineInterface): Promise<Repo | null> {
+  const before = await storedRepo($)
   const next = await readRepo($)
 
   // Write only on a change, so the periodic refresh does not redraw a pane mid-typing.
   if (JSON.stringify(await read($, repoState)) !== JSON.stringify(next)) {
     await update($, repoState, () => next)
   }
+  if (next && isConflictsOver(before, next)) await fillPreparedMessage($, next)
 
   return next
+}
+
+// The last conflict is resolved, whoever did it: an empty message box takes the message git has ready (FR-RES-12).
+async function fillPreparedMessage($: EngineInterface, repo: Repo) {
+  const isEmpty = (draft: Draft) => `${draft.subject}${draft.body}`.trim() === ''
+  if (!isEmpty(await readDraft($))) return
+  const message = await readPreparedMessage($, repo.root).catch(() => null)
+  if (message?.subject) await setDraft($, draft => (isEmpty(draft) ? message : draft))
 }
 
 export async function requireRepo($: EngineInterface): Promise<Repo> {
@@ -173,6 +191,11 @@ export async function setNotice($: EngineInterface, kind: Notice['kind'], text: 
 // The running action's label, changed mid-action (a hook running inside a commit, FR-HOOK-3).
 export async function setBusy($: EngineInterface, label: string) {
   if ((await read($, busyState)) !== null) await update($, busyState, () => label)
+}
+
+// Lets the pane act again after an action that can't end by itself: the code that ran it was reloaded meanwhile.
+export async function clearBusy($: EngineInterface) {
+  await update($, busyState, () => null)
 }
 
 // `start` clears the line only when it begins with those words, once what it says no longer holds.
@@ -541,6 +564,75 @@ export async function editCheckpointView($: EngineInterface, opened: CheckpointV
 export async function editCheckpointDiff($: EngineInterface, opened: CheckpointView, path: string, change: Partial<NonNullable<CheckpointView['diff']>>) {
   const shown = (await readCheckpointView($))?.diff
   if (shown && shown.path === path) await editCheckpointView($, opened, { diff: { ...shown, ...change } })
+}
+
+// Everything the Conflicts tab draws from, in one read (FR-RES-*).
+export type ConflictsView = Omit<CheckpointsView, 'checkpoints' | 'view' | 'config'> & {
+  conflicts: ConflictsState
+  view: ConflictView | null
+}
+
+export async function readConflictsView($: EngineInterface): Promise<ConflictsView> {
+  const stored = await read($, repoState)
+  const busy = await read($, busyState)
+  const notice = await read($, noticeState)
+  const saved: Partial<PaneUi> = await read($, uiState)
+  const conflicts = await readConflictsState($)
+  const view = await readConflictView($)
+  const { running } = await readTurns($)
+
+  return {
+    stored,
+    repo: isCurrentRepo(stored) ? stored : null,
+    busy,
+    notice,
+    ui: { ...PANE_UI_START, ...saved },
+    conflicts,
+    view,
+    isWorking: running.length > 0,
+  }
+}
+
+// Whether the tab bar shows Conflicts (FR-RES-1); read while drawing, it subscribes the pane.
+export async function readHasConflicts($: EngineInterface): Promise<boolean> {
+  return hasConflictsTab(await storedRepo($), await readConflictsState($))
+}
+
+// The Conflicts tab's state; a value saved by an earlier version is merged over the defaults.
+export async function readConflictsState($: EngineInterface): Promise<ConflictsState> {
+  const saved: Partial<ConflictsState> | null = await read($, conflictsState)
+
+  return { ...CONFLICTS_START, ...saved }
+}
+
+// Changes it from what it is when the write lands, so that nothing typed meanwhile is lost, and only when the change is new.
+export async function editConflicts($: EngineInterface, change: (state: ConflictsState) => Partial<ConflictsState>) {
+  const current = await readConflictsState($)
+  if (JSON.stringify({ ...current, ...change(current) }) === JSON.stringify(current)) return
+  await update($, conflictsState, saved => {
+    const state = { ...CONFLICTS_START, ...saved }
+
+    return { ...state, ...change(state) }
+  })
+}
+
+// The file open in the tab (FR-RES-3), or null for the lists. A value without the fields this version reads counts as none.
+export async function readConflictView($: EngineInterface): Promise<ConflictView | null> {
+  const saved: Partial<ConflictView> | null = await read($, conflictViewState)
+  if (!saved || typeof saved.path !== 'string') return null
+
+  return { isResolved: false, spots: null, hidden: 0, note: null, diff: null, ...saved, path: saved.path }
+}
+
+export async function openConflictView($: EngineInterface, path: string | null, isResolved = false) {
+  await update($, conflictViewState, () => (path === null ? null : { path, isResolved, spots: null, hidden: 0, note: null, diff: null }))
+}
+
+// Changes the open file only while it is still the one open, so a read that lands later is dropped.
+export async function editConflictView($: EngineInterface, path: string, change: Partial<ConflictView>) {
+  const shown = await readConflictView($)
+  if (shown?.path !== path || JSON.stringify({ ...shown, ...change }) === JSON.stringify(shown)) return
+  await update($, conflictViewState, view => (view?.path === path ? { ...view, ...change } : view))
 }
 
 // What the pane follows of Claude's turns (FR-CKP-4, FR-CKP-10, FR-CKP-15); read while drawing, it subscribes the pane.

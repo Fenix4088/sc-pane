@@ -1,8 +1,8 @@
 # Configuring sc-pane with `sc-pane.json`
 
-> **Status.** The `generate`, `message`, `hooks`, `checkpoints` and `pullRequests` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
+> **Status.** The `generate`, `message`, `hooks`, `checkpoints`, `conflicts` and `pullRequests` sections work now. The `commit`, `branches`, `pane` and `graph` sections are planned: until they are built, the plugin reports them as "not supported in this version yet" and ignores them. Tracked as OPEN-17 in the [specification](../.claude/REQUIREMENTS.md).
 
-`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, whether it saves a checkpoint before each prompt, which of your own servers the Pull requests tab can read, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
+`sc-pane.json` sets how sc-pane writes commit messages, which of the repository's git hooks it runs, whether it saves a checkpoint before each prompt, how Claude resolves conflicts, which of your own servers the Pull requests tab can read, and how the pane behaves. Every setting is optional. With no file, or an empty one, the plugin works as it does without it.
 
 ## Where the files go
 
@@ -103,7 +103,7 @@ A personal file that uses a stronger model and asks for UK English:
 | `model` | text | `haiku`, or the `/config` choice | The model that writes the message: an alias (`haiku`, `sonnet`, `opus`) or a full model id. If your organisation does not allow the model, Generate fails and gives the reason. |
 | `effort` | `low`, `medium`, `high`, `xhigh`, `max` | `low` | How much the model thinks before it answers. Higher levels write better messages for large, mixed changes, but take longer and cost more. |
 | `instructions` | text | none | Added to the end of the plugin's own instructions to the model, for example "Write in UK English" or "Mention database migrations in the body". It adds to those instructions and cannot replace them. |
-| `exclude` | list of patterns | none | Files whose content is kept out of the diff sent to the model. They still appear by name in the change summary, so the message can mention them. Patterns follow `.gitignore` rules: `package-lock.json` matches that name in any folder, and `dist/**` matches everything under the top-level `dist` folder. Use it for lock files, build output and anything you do not want sent. |
+| `exclude` | list of patterns | none | Files whose content is kept out of the diff sent to the model. They still appear by name in the change summary, so the message can mention them. Patterns follow `.gitignore` rules: `package-lock.json` matches that name in any folder, and `dist/**` matches everything under the top-level `dist` folder. Use it for lock files, build output and anything you do not want sent. The Conflicts tab leaves these files to you too. |
 
 ### `message`: the shape of the message
 
@@ -199,6 +199,26 @@ The pane saves your files before each prompt, so you can go back when Claude bre
 ```
 
 A repository's file wins over yours here too. In a very large repository a save can take a few seconds; if it takes more than 10, the prompt goes on without one and the tab says so.
+
+### `conflicts`: having Claude resolve them
+
+**Resolve all conflicts** on the [Conflicts tab](features.md#conflicts) sends the files with conflicts to Claude.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `model` | text | `opus` | The model that resolves them: an alias (`haiku`, `sonnet`, `opus`) or a full model id. The `/config` choice is for commit messages only. |
+| `effort` | `low`, `medium`, `high`, `xhigh`, `max` | `high` | How much the model thinks before it answers. Lower levels are faster and cheaper, and more likely to miss what a change was for. |
+| `instructions` | text | none | Told to Claude every time, besides what you type in the tab. |
+
+```json
+{
+  "conflicts": {
+    "instructions": "Keep both changelog entries. Never drop a translation."
+  }
+}
+```
+
+Files that `generate.exclude` names are not sent; the tab leaves them to you.
 
 ### `pullRequests`: servers of your own
 

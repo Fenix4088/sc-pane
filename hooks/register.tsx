@@ -1,5 +1,5 @@
 // Entry point: reads the options and wires every hook. The work lives in the modules it imports:
-// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its six tabs).
+// `store` (state), `actions/` (git operations), `helpers/` (pure functions), `ui/` (the pane and its tabs).
 import type { Register } from 'claude-code'
 
 import {

@@ -122,6 +122,27 @@
         }
       }
     },
+    "conflicts": {
+      "description": "The Conflicts tab: how Claude is asked to resolve files with conflicts.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "The model that resolves them: an alias (haiku, sonnet, opus) or a full model id. Default: opus.",
+          "type": "string",
+          "minLength": 1,
+          "examples": ["opus", "sonnet"]
+        },
+        "effort": {
+          "description": "How much the model thinks before it answers. Default: high.",
+          "enum": ["low", "medium", "high", "xhigh", "max"]
+        },
+        "instructions": {
+          "description": "What Claude is told every time, besides what you type in the tab, for example \"Keep the longer timeout.\"",
+          "type": "string"
+        }
+      }
+    },
     "checkpoints": {
       "description": "The Checkpoints tab: snapshots of your files that the pane saves in git before each prompt, so you can go back.",
       "type": "object",

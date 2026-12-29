@@ -6,13 +6,15 @@ import { PANE, TITLE } from '../constants'
 import { isBusy, readTab, refresh, requireRepo, setUi, storedRepo } from '../store'
 import type { ConfigOptions } from '../types'
 import { isClaudeWorking, refreshCheckpoints, refreshCheckpointsIfShown } from './checkpoints'
+import { refreshConflicts } from './conflicts'
 import { refreshDiff } from './diff'
 import { refreshGitHooks } from './gitHooks'
 import { refreshGraph } from './graph'
 import { refreshHarnessAll, refreshHarnessIfChanged } from './harness'
 import { refreshPulls, refreshPullsIfShown } from './pullRequests'
 
-// One pane with six tabs: Source Control, Checkpoints, Graph, Git hooks, Harness and Pull requests (FR-PANE-1, FR-PANE-2).
+// One pane with seven tabs: Source Control, Checkpoints, Graph, Conflicts (while there are any), Git hooks, Harness and Pull
+// requests (FR-PANE-1, FR-PANE-2).
 export async function openPane($: EngineInterface, tab: PaneUi['tab'] = 'changes') {
   await setUi($, { tab })
   return $.ui.open({ id: PANE, title: TITLE })
@@ -85,6 +87,11 @@ export async function refreshOpenPanes($: EngineInterface, options: ConfigOption
     await isClaudeWorking($)
   }
   if (tab === 'graph') await refreshGraph($)
+  // It reads the files again only when one of them changed (FR-RES-4).
+  if (tab === 'conflicts') {
+    await refreshConflicts($)
+    await isClaudeWorking($)
+  }
   if (tab === 'hooks') await refreshGitHooks($)
   if (tab === 'harness') await refreshHarnessIfChanged($)
 }
@@ -99,6 +106,9 @@ export async function refreshAfterTurn($: EngineInterface, options: ConfigOption
   if (repo) await refreshGitHooks($).catch(() => undefined)
   // Claude may have edited, staged or committed the file the diff view shows.
   if (repo) await refreshDiff($).catch(() => undefined)
+  // Claude may have resolved a conflict itself.
+  const isConflictsShown = (await isPaneOpen($).catch(() => false)) && (await readTab($)) === 'conflicts'
+  if (repo && isConflictsShown) await refreshConflicts($).catch(() => undefined)
   // Claude may have added a skill, a command or a hook (FR-HARN-10).
   const isHarnessShown = (await isPaneOpen($).catch(() => false)) && (await readTab($)) === 'harness'
   if (isHarnessShown) await refreshHarnessAll($).catch(() => undefined)

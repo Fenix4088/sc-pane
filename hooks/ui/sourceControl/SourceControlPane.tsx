@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import type { FileChange, MoreMenu as MoreGroup, OpenBranchList, Operation, PaneUi, Prompt, Repo, Stash } from '../../../types'
 import { saveNamed, showCheckpointsTab } from '../../actions/checkpoints'
 import { commitAndPush, commitWithNotice, amend, undoLastCommit } from '../../actions/commit'
+import { showConflictsTab } from '../../actions/conflicts'
 import {
   branchListActions,
   createBranch,
@@ -38,6 +39,7 @@ import { branchListRoom, menuRoom, plainOnTerminal, shortcut } from '../../helpe
 import {
   clearNotice,
   editPrompt,
+  readHasConflicts,
   readPaneView,
   run,
   setDraft,
@@ -177,6 +179,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, columns: n
       await refreshGitHooks($)
     })().catch(error => setNotice($, 'error', errorText(error)))
   }
+  const showConflicts = () => void showConflictsTab($).catch(error => setNotice($, 'error', errorText(error)))
   const tabs: TabActions = {
     showChanges: show({ tab: 'changes' }),
     showCheckpoints: () => void showCheckpointsTab($).catch(error => setNotice($, 'error', errorText(error))),
@@ -187,6 +190,7 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, columns: n
         await run($, 'Reading history…', () => refreshGraph($))
       })()
     },
+    showConflicts: (await readHasConflicts($)) ? showConflicts : null,
     showHooks,
     showHarness: () => void showHarnessTab($).catch(error => setNotice($, 'error', errorText(error))),
     showPulls: () => void showPullsTab($).catch(error => setNotice($, 'error', errorText(error))),
@@ -489,7 +493,12 @@ export async function drawSourceControl($: EngineInterface, kit: Kit, columns: n
                 </Text>
               </Box>
             )}
-            {repo.operation && <OperationBlock kit={kit} repo={repo} onAbort={ask(`abort:${operationId(repo.operation)}`)} />}
+            <OperationBlock
+              kit={kit}
+              repo={repo}
+              onResolve={showConflicts}
+              onAbort={ask(`abort:${repo.operation ? operationId(repo.operation) : ''}`)}
+            />
             <CommitSection
               kit={kit}
               repo={repo}

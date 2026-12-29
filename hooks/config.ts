@@ -14,8 +14,8 @@ import type { ConfigOptions } from './types'
 // `fresh`: the problems not reported before, so each is reported once after its file changes.
 export type LoadedSettings = { settings: Settings; problems: string[]; fresh: string[] }
 
-// Part of the stamps, so settings saved by a version that resolved fewer keys (before `checkpoints`) are resolved again.
-const SETTINGS_SHAPE = 4
+// Part of the stamps, so settings saved by a version that resolved fewer keys (before `conflicts`) are resolved again.
+const SETTINGS_SHAPE = 5
 
 // The user's sc-pane.json, in Claude Code's own folder.
 async function userConfigPath($: EngineInterface): Promise<string | null> {

@@ -1,4 +1,15 @@
-import type { CheckpointsState, ConfigState, GitHooksState, GraphState, HarnessState, PaneUi, Prompt, PullsState, TurnsState } from '../types'
+import type {
+  CheckpointsState,
+  ConfigState,
+  ConflictsState,
+  GitHooksState,
+  GraphState,
+  HarnessState,
+  PaneUi,
+  Prompt,
+  PullsState,
+  TurnsState,
+} from '../types'
 import type { StashMode } from './types'
 
 export const PANE = 'sc-pane'
@@ -418,5 +429,64 @@ export const CHECKPOINTS_START: CheckpointsState = {
 }
 
 export const TURNS_START: TurnsState = { running: [], savedFor: null, restores: [] }
+
+// Conflicts (FR-RES-*). The characters of one file's conflicts Claude is sent at most, and of all the files' in one request:
+// the answer can be as long, and a reply has room for about twice that beside the thinking.
+export const CONFLICT_CHARS = 30_000
+// The characters of a file around its conflicts, of one side's changes to it, and of a whole request.
+export const CONFLICT_FILE_CHARS = 60_000
+export const CONFLICT_DIFF_CHARS = 8_000
+export const CONFLICT_REQUEST_CHARS = 240_000
+// The lines kept on each side of a conflict when a file is too long to send whole.
+export const CONFLICT_CONTEXT_LINES = 60
+// A file over this many bytes is not read: its conflicts are for the person.
+export const CONFLICT_FILE_BYTES = 2 * 1024 * 1024
+export const CONFLICT_COMMITS = 30
+export const CONFLICT_TOKENS = 32_000
+export const CONFLICT_TIMEOUT = 300_000
+// The characters of an open file's conflicts the tab draws (FR-RES-3).
+export const CONFLICT_VIEW_BUDGET = 60_000
+export const CONFLICT_OPTIONS = 3
+// Files a package manager writes: a mix of two is broken however careful, so they are for the person (FR-RES-2).
+export const LOCK_FILES = [
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'bun.lock',
+  'bun.lockb',
+  'deno.lock',
+  'composer.lock',
+  'gemfile.lock',
+  'cargo.lock',
+  'poetry.lock',
+  'pdm.lock',
+  'uv.lock',
+  'pipfile.lock',
+  'packages.lock.json',
+  'go.sum',
+  'mix.lock',
+  'pubspec.lock',
+  'podfile.lock',
+  'package.resolved',
+  'flake.lock',
+  'gradle.lockfile',
+  '.terraform.lock.hcl',
+]
+
+export const CONFLICTS_START: ConflictsState = {
+  root: null,
+  key: '',
+  files: [],
+  seen: [],
+  stamps: '',
+  text: '',
+  working: null,
+  questions: [],
+  answer: '',
+  drafts: [],
+  resolved: [],
+  left: {},
+}
 
 export const PULL_FORK_NOTE = "The source is a fork: its files can't be read here. Open in browser shows them."

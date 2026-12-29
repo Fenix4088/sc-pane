@@ -1,5 +1,5 @@
 // sc-pane.json (FR-CFG-*): checks one file's text and resolves the files over the `/config` options. Pure, no `$`.
-import type { CheckpointSettings, ConfigSource, Effort, HookSettings, OwnHost, Settings } from '../../types'
+import type { CheckpointSettings, ConfigSource, ConflictSettings, Effort, HookSettings, OwnHost, Settings } from '../../types'
 import { CHECKPOINTS_KEPT, SUBJECT_LIMIT } from '../constants'
 import type { ConfigOptions } from '../types'
 import { RUN_EVENTS } from './gitHooks'
@@ -43,6 +43,7 @@ export type ConfigLayer = {
   hooks?: { enabled?: boolean; skip?: string[]; paths?: string[] }
   pullRequests?: { hosts?: Record<string, OwnHost> }
   checkpoints?: { auto?: boolean; keep?: number }
+  conflicts?: { model?: string; effort?: Effort; instructions?: string }
 }
 
 export type ParsedConfig = { layer: ConfigLayer; problems: string[] }
@@ -184,6 +185,12 @@ const PULL_REQUESTS_RULES: Record<string, Rule> = { hosts: ownHosts }
 
 const CHECKPOINTS_RULES: Record<string, Rule> = { auto: yesNo, keep: (value, key) => wholeNumber(value, key, 1, 200) }
 
+const CONFLICTS_RULES: Record<string, Rule> = {
+  model: (value, key) => text(value, key, true),
+  effort: (value, key) => oneOf(value, key, EFFORTS),
+  instructions: (value, key) => text(value, key),
+}
+
 // Checks one section against its rules: a key that passes is kept, any other is reported and left out.
 function section(value: unknown, name: string, rules: Record<string, Rule>, problems: string[]): Record<string, unknown> {
   if (!isRecord(value)) {
@@ -232,6 +239,7 @@ export function parseConfig(source: string, from: ConfigSource = 'user'): Parsed
     else if (key === 'message') layer.message = section(item, key, MESSAGE_RULES, problems)
     else if (key === 'hooks') layer.hooks = section(item, key, HOOKS_RULES, problems)
     else if (key === 'checkpoints') layer.checkpoints = section(item, key, CHECKPOINTS_RULES, problems)
+    else if (key === 'conflicts') layer.conflicts = section(item, key, CONFLICTS_RULES, problems)
     else if (key === 'pullRequests' && from === 'repo') problems.push(`${key} works in your own sc-pane.json only`)
     else if (key === 'pullRequests') layer.pullRequests = section(item, key, PULL_REQUESTS_RULES, problems)
     else if (LATER_SECTIONS.includes(key)) problems.push(`${key} is not supported in this version yet`)
@@ -255,6 +263,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hooks: { enabled: true, enabledFrom: null, skip: [], paths: null, pathsFrom: null },
   pullHosts: {},
   checkpoints: { auto: true, autoFrom: null, keep: CHECKPOINTS_KEPT },
+  conflicts: { model: 'opus', effort: 'high', instructions: '' },
 }
 
 // The hooks settings: on unless a file turns them off; each key from the last file that sets it, with that file.
@@ -291,6 +300,13 @@ function resolveCheckpoints(layers: readonly ConfigLayer[]): CheckpointSettings 
   return settings
 }
 
+// Conflicts: each key from the last file that sets it (FR-RES-15).
+function resolveConflicts(layers: readonly ConfigLayer[]): ConflictSettings {
+  const settings: ConflictSettings = Object.assign({}, DEFAULT_SETTINGS.conflicts, ...layers.map(layer => layer.conflicts ?? {}))
+
+  return { ...settings, instructions: settings.instructions.trim() }
+}
+
 // The settings in force: the built-in defaults, then the `/config` options, then each file in order (the user's,
 // then the repository's). Sections merge key by key; a list or any other value replaces the earlier one whole.
 // A preset fills what the files leave unset.
@@ -315,5 +331,6 @@ export function resolveSettings(options: ConfigOptions, layers: readonly ConfigL
     hooks: resolveHooks(layers),
     pullHosts: layers.findLast(layer => layer.source !== 'repo' && layer.pullRequests?.hosts)?.pullRequests?.hosts ?? {},
     checkpoints: resolveCheckpoints(layers),
+    conflicts: resolveConflicts(layers),
   }
 }

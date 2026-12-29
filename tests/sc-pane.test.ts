@@ -250,6 +250,8 @@ function fakeGit(calls: Call[], statusText: () => string, fake: Fake = {}) {
     if (command === 'remote' && rest[0] === 'get-url') return ok('git@example.com:me/app.git\n')
     if (command === 'stash' && rest[0] === 'list') return ok(fake.stashes ?? '')
     if (command === 'symbolic-ref') return ok('origin/main\n')
+    // No file with conflicts holds a stash's marker (FR-OP-6).
+    if (command === 'grep') return fail('')
     if (command === 'branch' && rest[0] === '-r') return ok(fake.isPushed ? '  origin/feature/scm\n' : '')
     if (command === 'check-ref-format') return /\s|\.\./.test(rest[1] ?? '') ? fail('fatal: not a valid branch name') : ok(rest[1])
     if (command === 'log' && rest.includes('-1')) return ok('abc1234\x1fAdd ga strings\n')
@@ -4387,7 +4389,7 @@ test('FR-OP-2 FR-OP-3 the block says what to do next and the question what is lo
   })
   expect(operationLine(operationOf('rebase', { step: { at: 2, of: 5 } }), stopped)).toEqual({
     title: 'Rebasing main, step 2 of 5: 1 file with conflicts',
-    hint: 'Resolve and stage the files, then run this in a terminal:',
+    hint: 'Let Claude resolve it, or resolve and stage it yourself. Then run this in a terminal:',
     command: 'git rebase --continue',
     after: 'Abort goes back to before the rebase.',
   })
@@ -4429,13 +4431,13 @@ test('FR-OP-2 FR-OP-3 the block says what to do next and the question what is lo
   expect(stopText('Merging main', { ...clean, operation: null }, false)).toBe(null)
 })
 
-test('FR-OP-1 FR-OP-2 the block shows each operation while git has it open, and git am is not one', async ($, on) => {
+test('FR-OP-1 FR-OP-2 FR-OP-6 the block shows each operation while git has it open, and has no Abort for git am', async ($, on) => {
   const files: Record<string, string> = {}
   configFiles(on, files)
   const calls: Call[] = []
   on('process.run', fakeGit(calls, () => status('+0 -0', [CONFLICTED])))
 
-  const states: [Record<string, string>, string | null, string | null][] = [
+  const states: [Record<string, string>, string, string | null][] = [
     [MERGING, '● Merging main: 1 file with conflicts', 'Abort merge'],
     [PICKING, '● Cherry-picking 3f2a9c1: 1 file with conflicts', 'Abort cherry-pick'],
     [REVERTING, '● Reverting 3f2a9c1: 1 file with conflicts', 'Abort revert'],
@@ -4447,9 +4449,9 @@ test('FR-OP-1 FR-OP-2 the block shows each operation while git has it open, and 
       '● Rebasing dev, step 1 of 3: 1 file with conflicts',
       'Abort rebase',
     ],
-    [{ [`${GIT_DIR}/rebase-apply/applying`]: '', [`${GIT_DIR}/rebase-apply/next`]: '1\n' }, null, null],
+    [{ [`${GIT_DIR}/rebase-apply/applying`]: '', [`${GIT_DIR}/rebase-apply/next`]: '1\n' }, '● 1 file with conflicts', null],
     [{ ...MERGING, [`${GIT_DIR}/MERGE_MSG`]: 'My own words\n' }, '● Merging ddd4444: 1 file with conflicts', 'Abort merge'],
-    [{}, null, null],
+    [{}, '● 1 file with conflicts', null],
   ]
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -4458,13 +4460,12 @@ test('FR-OP-1 FR-OP-2 the block shows each operation while git has it open, and 
       await ui.press({ key: 'refresh' })
       const tree = await ui.drawn()
       const drawn = JSON.stringify(tree)
-      expect([title, drawn.includes('"key":"operation"')]).toEqual([title, title !== null])
-      if (!title || !label) continue
-
-      expect(await ui.find({ text: title })).toBeDefined()
-      expect(faceOf(tree, 'operation-abort')).toEqual(
-        surface === 'desktop' ? { label, icons: ['undo2'] } : { label: `↺ ${label}`, icons: [] },
-      )
+      expect([title, (await ui.find({ text: title })) !== undefined]).toEqual([title, true])
+      expect(faceOf(tree, 'operation-resolve').label).toBe('Resolve conflicts')
+      expect([title, faceOf(tree, 'operation-abort')]).toEqual([
+        title,
+        !label ? { label: undefined, icons: [] } : surface === 'desktop' ? { label, icons: ['undo2'] } : { label: `↺ ${label}`, icons: [] },
+      ])
       // Between the branch area and the message box.
       expect(drawn.indexOf('"key":"operation"')).toBeGreaterThan(drawn.indexOf('"key":"branch"'))
       expect(drawn.indexOf('"key":"operation"')).toBeLessThan(drawn.indexOf('"key":"message"'))
@@ -4646,7 +4647,7 @@ test('FR-OP-4 a merge or pull that stops shows the block at once, with a short s
   }
 })
 
-test('FR-OP-4 FR-GR-9 on Graph a pick or revert that stops points to Source Control and puts its question away', async ($, on) => {
+test('FR-OP-4 FR-GR-9 on Graph a pick or revert that stops points to the tab to go to and puts its question away', async ($, on) => {
   const files: Record<string, string> = {}
   configFiles(on, files)
   const calls: Call[] = []
@@ -4669,8 +4670,8 @@ test('FR-OP-4 FR-GR-9 on Graph a pick or revert that stops points to Source Cont
     await ui.press({ key: 'tab-graph' })
     await ui.press({ key: 'commit:ddd4444' })
     for (const [key, isStopped, text] of [
-      ['graph-cherry-pick', true, 'Cherry-picking ddd4444 stopped on conflicts. Resolve them or abort on the Source Control tab.'],
-      ['graph-revert', true, 'Reverting ddd4444 stopped on conflicts. Resolve them or abort on the Source Control tab.'],
+      ['graph-cherry-pick', true, 'Cherry-picking ddd4444 stopped on conflicts. Resolve them on the Conflicts tab, or abort on Source Control.'],
+      ['graph-revert', true, 'Reverting ddd4444 stopped on conflicts. Resolve them on the Conflicts tab, or abort on Source Control.'],
       ['graph-cherry-pick', false, 'Cherry-picking ddd4444 changes nothing here. Abort it on the Source Control tab.'],
       ['graph-revert', false, 'Reverting ddd4444 changes nothing here, so no commit was made.'],
     ] as const) {

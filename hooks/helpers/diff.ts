@@ -8,7 +8,7 @@ export type DiffSide = FileDiff['side']
 export type DiffTarget = { side: DiffSide; path: string }
 export type DiffBody = Pick<FileDiff, 'text' | 'note' | 'isCut' | 'lines'>
 
-export const CONFLICT_NOTE = 'This file has conflicts: resolve the markers in the file, then stage it.'
+export const CONFLICT_NOTE = 'This file has conflicts: the Conflicts tab shows both sides, and Claude can resolve them there.'
 
 // What git prints for one file on one side. Staged: the index against HEAD. Not staged: the working tree against
 // the index, or for an untracked file the whole file against nothing (`--no-index`, which exits 1 when they

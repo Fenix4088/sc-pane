@@ -6,6 +6,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { HarnessFile, HarnessHook, HarnessItem, HarnessKind, HarnessPlugin, HarnessServer } from '../../../types'
 import { showCheckpointsTab } from '../../actions/checkpoints'
+import { showConflictsTab } from '../../actions/conflicts'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import {
@@ -36,7 +37,7 @@ import {
 } from '../../helpers/harness'
 import { errorText } from '../../helpers/text'
 import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
-import { clearNotice, readHarnessView, run, setNotice, setUi } from '../../store'
+import { clearNotice, readHarnessView, readHasConflicts, run, setNotice, setUi } from '../../store'
 import type { Kit, OnPress } from '../../types'
 import { BackButton, ConfirmCard, Icon, IconButton, LeadIcon, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { SectionHeader } from '../sourceControl/SectionHeader'
@@ -102,6 +103,7 @@ export async function drawHarness($: EngineInterface, kit: Kit) {
         await run($, 'Reading history…', () => refreshGraph($))
       })()
     },
+    showConflicts: (await readHasConflicts($)) ? quietly(() => showConflictsTab($)) : null,
     showHooks,
     showHarness: quietly(() => refreshHarness($)),
     showPulls: quietly(() => showPullsTab($)),

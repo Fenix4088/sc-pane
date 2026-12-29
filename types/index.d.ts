@@ -39,6 +39,9 @@ export type Repo = {
   remote?: string | null
   // The operation git has open (FR-OP-1), or null; may be missing from a value saved by an earlier version.
   operation?: Operation | null
+  // Whether a stash left the files with conflicts, which git itself does not remember (FR-OP-6); read only while there are
+  // conflicts and no operation, so it may be missing.
+  isStashConflict?: boolean
 }
 
 // A merge, cherry-pick, revert or rebase that git started and has not finished. `name` is the branch merged or rebased,
@@ -78,7 +81,7 @@ export type OpenBranchList = { place: 'switch' | 'form' | 'scope'; filter: strin
 // dropdown (the commit menu, or Pull only / Push only beside Sync), a question waiting for its confirmation, the
 // open branch list, the ⋯ menu and its form.
 export type PaneUi = {
-  tab: 'changes' | 'checkpoints' | 'graph' | 'hooks' | 'harness' | 'prs'
+  tab: 'changes' | 'checkpoints' | 'graph' | 'conflicts' | 'hooks' | 'harness' | 'prs'
   view: 'list' | 'tree'
   collapsed: string[]
   menu: 'commit' | 'remote' | null
@@ -148,6 +151,7 @@ export type Settings = {
   // sc-pane.json's `pullRequests.hosts`, from the user's own file alone (FR-PR-3): a server's name to what runs on it.
   pullHosts: Record<string, OwnHost>
   checkpoints: CheckpointSettings
+  conflicts: ConflictSettings
 }
 
 // Which sc-pane.json file set a value: the user's own or the repository's.
@@ -167,6 +171,10 @@ export type HookSettings = {
 // sc-pane.json's `checkpoints` section (FR-CKP-16): whether each prompt saves one, with the file that said so, and how many
 // of those stay.
 export type CheckpointSettings = { auto: boolean; autoFrom: ConfigSource | null; keep: number }
+
+// sc-pane.json's `conflicts` section (FR-RES-15): the model that resolves conflicts, how hard it thinks, and what it is
+// always told besides.
+export type ConflictSettings = { model: string; effort: Effort; instructions: string }
 
 // The last resolve of the sc-pane.json files: the settings, the problems found in them, the stamps of the files
 // read (re-read only when one changes), and whether the repository holds its own file.
@@ -400,6 +408,72 @@ export type CheckpointView = {
   diff: Omit<FileDiff, 'side'> | null
 }
 
+// One side of a conflict as the Conflicts tab draws it (FR-RES-3): the branch or commit it comes from, what that is to the
+// person, and its lines with the number of the first one in the file as it stands, markers included.
+export type ConflictSide = { name: string; role: string; line: number; text: string }
+
+// A conflict of a file: the line of its first marker, then both sides.
+export type ConflictSpot = { line: number; sides: ConflictSide[] }
+
+// A file with conflicts (FR-RES-2). `count` is how many it holds; `reason` says why it is for the person to resolve, null
+// when Claude can.
+export type ConflictFile = { path: string; count: number; reason: string | null }
+
+// What one conflict becomes (FR-RES-6): side A (git's first, the checked-out one) or B, both in either order, or lines
+// written for it.
+export type ConflictAnswer = { use: 'A' | 'B' | 'AB' | 'BA' | 'lines'; lines: string[] }
+
+// Something Claude asks about one conflict (FR-RES-8). `conflict` is its place in the file, from 0; `said` is the answer the
+// person typed, null when they pressed a ready one or have not answered.
+export type ConflictQuestion = {
+  path: string
+  conflict: number
+  line: number
+  text: string
+  options: (ConflictAnswer & { label: string })[]
+  sides: ConflictSide[]
+  isAnswered: boolean
+  said: string | null
+}
+
+// A file held back until its questions are answered (FR-RES-7): what git had for it when it was read (`blob`, its text as a
+// git object, and `stages`, its entries in the index), the answers so far by conflict, and Claude's note on it.
+export type ConflictDraft = { path: string; blob: string; stages: string[]; answers: (ConflictAnswer | null)[]; note: string }
+
+// A file Claude resolved, and what Undo needs to put its conflicts back (FR-RES-11).
+export type ResolvedConflict = { path: string; blob: string; stages: string[]; hasBom: boolean; note: string }
+
+// The Conflicts tab (FR-RES-*). `key` names the operation and commit it belongs to, so that an abort, a commit or a
+// rebase's next step clears it; `seen` is every file that had conflicts under that key, and `stamps` their times at the last
+// read. `text` is what the field for Claude holds, `working` the request that runs, `answer` the answer being typed, and
+// `left` why a file Claude tried, or the person kept, is for them (`isMine`).
+export type ConflictsState = {
+  root: string | null
+  key: string
+  files: ConflictFile[]
+  seen: string[]
+  stamps: string
+  text: string
+  working: { count: number; text: string } | null
+  questions: ConflictQuestion[]
+  answer: string
+  drafts: ConflictDraft[]
+  resolved: ResolvedConflict[]
+  left: Record<string, { reason: string; isMine: boolean }>
+}
+
+// The file open in place of the Conflicts tab's lists (FR-RES-3, FR-RES-10): its conflicts, or, once Claude resolved it, its
+// diff. Both are null while they are read; `note` says why there is nothing to draw, `hidden` how many conflicts were left
+// out for want of room.
+export type ConflictView = {
+  path: string
+  isResolved: boolean
+  spots: ConflictSpot[] | null
+  hidden: number
+  note: string | null
+  diff: Omit<FileDiff, 'side' | 'path'> | null
+}
+
 // What the pane follows of Claude's turns: the loops running now (the main one is `main`, a subagent its id), the automatic
 // name of the prompt that last saved as it was sent (FR-CKP-4), and the restores Claude has not been told of (FR-CKP-15).
 export type RestoreNote = { name: string; files: string[]; count: number }
@@ -423,6 +497,8 @@ declare module 'claude-code' {
       pullView: PullView | null
       checkpoints: CheckpointsState
       checkpointView: CheckpointView | null
+      conflicts: ConflictsState
+      conflictView: ConflictView | null
       turns: TurnsState
     }
   }

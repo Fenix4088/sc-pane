@@ -18,6 +18,7 @@ import {
   showCheckpointsTab,
   switchToCheckpointBranch,
 } from '../../actions/checkpoints'
+import { showConflictsTab } from '../../actions/conflicts'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { refreshGraph } from '../../actions/graph'
 import { showHarnessTab } from '../../actions/harness'
@@ -38,7 +39,7 @@ import { DEFAULT_SETTINGS } from '../../helpers/config'
 import { pullAge } from '../../helpers/pullRequests'
 import { errorText } from '../../helpers/text'
 import { listGap, plainOnTerminal, sectionGap, tightGap } from '../../helpers/view'
-import { clearNotice, readCheckpointsView, run, setNotice, setUi } from '../../store'
+import { clearNotice, readCheckpointsView, readHasConflicts, run, setNotice, setUi } from '../../store'
 import type { ConfigOptions, Kit, OnPress } from '../../types'
 import { AgeColumn, BackButton, Centred, ConfirmCard, PressRow, RefreshButton, TopBar, Toast, type TabActions } from '../common'
 import { ChangedFiles, DiffBody, DiffFileLine, DiffSteps } from '../diffParts'
@@ -94,6 +95,7 @@ export async function drawCheckpoints($: EngineInterface, kit: Kit, options: Con
         await run($, 'Reading history…', () => refreshGraph($))
       })()
     },
+    showConflicts: (await readHasConflicts($)) ? quietly(() => showConflictsTab($)) : null,
     showHooks,
     showHarness: quietly(() => showHarnessTab($)),
     showPulls: quietly(() => showPullsTab($)),

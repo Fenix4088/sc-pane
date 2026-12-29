@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import type { GraphCommit, GraphState } from '../../../types'
 import { branchListActions, openBranchList } from '../../actions/branch'
 import { showCheckpointsTab } from '../../actions/checkpoints'
+import { showConflictsTab } from '../../actions/conflicts'
 import { refreshGitHooks } from '../../actions/gitHooks'
 import { showHarnessTab } from '../../actions/harness'
 import { showPullsTab } from '../../actions/pullRequests'
@@ -24,7 +25,7 @@ import { graphScopeOptions, isBranchListCut, optionText, refPills, remoteNames }
 import { layoutLanes } from '../../helpers/lanes'
 import { errorText, printable } from '../../helpers/text'
 import { branchListRoom, isListFloating } from '../../helpers/view'
-import { clearNotice, readGraphView, run, setGraph, setNotice, setUi } from '../../store'
+import { clearNotice, readGraphView, readHasConflicts, run, setGraph, setNotice, setUi } from '../../store'
 import type { Kit } from '../../types'
 import { BranchList } from '../BranchList'
 import { PickerButton, RefreshButton, TopBar, Toast, type TabActions } from '../common'
@@ -61,6 +62,7 @@ export async function drawGraph($: EngineInterface, kit: Kit, columns: number) {
     showChanges: () => void setUi($, { tab: 'changes' }),
     showCheckpoints: quietly(() => showCheckpointsTab($)),
     showGraph: reread,
+    showConflicts: (await readHasConflicts($)) ? quietly(() => showConflictsTab($)) : null,
     showHooks,
     showHarness: quietly(() => showHarnessTab($)),
     showPulls: quietly(() => showPullsTab($)),

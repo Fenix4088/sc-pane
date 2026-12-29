@@ -65,7 +65,7 @@ export async function restoreStash($: EngineInterface, ref: string, pop: boolean
   await refresh($)
   if (restored.exitCode !== 0) {
     if (isConflict(restored)) {
-      throw new Error(`${ref} restored with conflicts: resolve the files marked !. The stash was kept.`)
+      throw new Error(`${ref} restored with conflicts: resolve them on the Conflicts tab. The stash was kept.`)
     }
     throw new Error(failure(restored))
   }

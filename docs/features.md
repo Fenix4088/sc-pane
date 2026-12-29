@@ -6,6 +6,7 @@ Every button and menu in the pane, tab by tab, and what each one does to your re
 - [Source Control](#source-control): [branch and remote](#branch-and-remote), [stopped merges and rebases](#a-merge-cherry-pick-revert-or-rebase-that-stopped), [committing](#committing), [changed files](#changed-files), [a file's diff](#a-files-diff), [stashes](#stashes), [the ⋯ menu](#the--menu)
 - [Checkpoints](#checkpoints)
 - [Graph](#graph)
+- [Conflicts](#conflicts)
 - [Git hooks](#git-hooks)
 - [Harness](#harness)
 - [Pull requests](#pull-requests)
@@ -26,7 +27,7 @@ The pane opens by itself when a session starts in a git repository.
 | `/sc-pane-hooks` | Git hooks |
 | `/sc-pane-prs` | Pull requests |
 
-Checkpoints and Harness have no command of their own: open the pane and press the tab. Harness is the one tab that also works outside a git repository.
+Checkpoints, Conflicts and Harness have no command of their own: open the pane and press the tab. Conflicts is there only while git has files with conflicts. Harness is the one tab that also works outside a git repository.
 
 `/sc-pane-checkpoint` followed by a name saves a [checkpoint](#checkpoints) without opening the pane.
 
@@ -57,11 +58,11 @@ When you are ahead or behind, **Incoming** and **Outgoing** list up to 20 commit
 
 ### A merge, cherry-pick, revert or rebase that stopped
 
-When git stops one of these before it is finished, an amber line under the branch says which one it is and what to do next, with an **Abort** button. The line stays until the operation is over. It shows for one started in a terminal or by Claude too.
+When git stops one of these before it is finished, an amber line under the branch says which one it is and what to do next, with an **Abort** button and, while files have conflicts, **Resolve conflicts**, which opens the [Conflicts tab](#conflicts). The line stays until the operation is over. It shows for one started in a terminal or by Claude too.
 
 | State | What to do |
 |---|---|
-| Files with conflicts | Resolve the files marked `!`, stage them, then commit |
+| Files with conflicts | Press **Resolve conflicts** and let Claude do it, or resolve the files marked `!` yourself and stage them. Then commit |
 | Ready to commit | Commit |
 | Nothing staged | Stage the changes that belong to it, then commit |
 | Nothing to commit, in a cherry-pick or revert | Abort: the commit changes nothing here |
@@ -85,7 +86,7 @@ Git refuses to abort a merge, cherry-pick or revert while a file is staged and t
 
 If you picked or reverted several commits at once in a terminal, Abort also undoes the ones already made. After a commit of your own in the middle, git undoes nothing: Abort closes the series and every commit stays. The question tells you which of the two will happen.
 
-A stash that comes back with conflicts has no Abort, because git has none for it. Resolve the files; the stash is kept.
+A stash that comes back with conflicts, or a squashed merge that stops on them, shows the same line and **Resolve conflicts**, but no Abort, because git has none for it. The stash is kept.
 
 ### Committing
 
@@ -140,7 +141,7 @@ Press a file to see its diff in place of the lists. A staged file is compared wi
 | ‹ and › | The previous and next changed file |
 | **Stage**, **Unstage**, **Discard**, **Delete** | Act on this file; after staging, the view stays on it |
 
-The diff follows the file as it changes and can't be edited. A very long one is cut, and says so. A file with conflicts or a binary file shows a note.
+The diff follows the file as it changes and can't be edited. A very long one is cut, and says so. A binary file shows a note, and so does a file with conflicts, whose two sides are on the [Conflicts tab](#conflicts).
 
 ### Stashes
 
@@ -227,7 +228,43 @@ Press a commit to open it under its row: hash, author, age, full message and cha
 | **Cherry-pick** | Applies the commit to your branch |
 | **Revert** | Adds a commit that undoes it |
 
-For a merge commit, cherry-pick and revert work against its first parent. If either stops on conflicts, the message sends you to Source Control, where you [resolve or abort it](#a-merge-cherry-pick-revert-or-rebase-that-stopped).
+For a merge commit, cherry-pick and revert work against its first parent. If either stops on conflicts, [resolve them](#conflicts) on the Conflicts tab, or [abort it](#a-merge-cherry-pick-revert-or-rebase-that-stopped) on Source Control.
+
+## Conflicts
+
+The tab appears after Graph when a merge, pull, cherry-pick, revert, rebase or stash leaves files with conflicts, and goes once the work is committed or aborted. **Resolve conflicts** on Source Control opens it too.
+
+**Resolve all conflicts** sends the files to Claude (Opus, unless you [choose another model](configuration.md)). Type anything it should know in the field first, such as "Keep the Irish strings from both branches". Claude resolves what it is sure of, stages those files and says in a sentence what it kept. Nothing is committed.
+
+Where the two sides contradict each other, Claude asks, one question at a time, with both sides under the question:
+
+| Button | What it does |
+|---|---|
+| A ready answer, such as **60 seconds, from main** | Settles that conflict straight away |
+| **Answer** | Sends your own words to Claude, together with your other typed answers, after the last question |
+| **Leave this file to me** | Leaves the file as it is |
+
+A file is either resolved whole or left exactly as git left it, so one with an open question keeps all its conflicts until you answer. Only the conflicts change; the rest of the file stays as it was.
+
+Press a file to see both sides of each conflict, named by their branch or commit, or, once Claude resolved it, its diff. Check that diff before you commit. Claude sees only the files with conflicts, so it can't know that a function was renamed somewhere else.
+
+| Button | What it does |
+|---|---|
+| **Cancel** | Stops Claude. Files it hasn't resolved stay as they were |
+| **Undo** | Puts the conflicts back in every file Claude resolved, after a question. Files you resolved stay |
+| **Go to Source Control** | Takes you to the commit. An empty message box holds git's own message for it |
+
+After a rebase stops, the tab shows the command to run once the files are resolved: `git rebase --continue`.
+
+Some files are left to you, each with the reason:
+
+- lock files, such as `package-lock.json`: take one side, then reinstall
+- files deleted on one side, or renamed on both
+- links, submodules and files that aren't UTF-8 text
+- files that `generate.exclude` in [`sc-pane.json`](configuration.md) keeps from the model
+- files too long for one request, or with markers that can't be read for certain
+
+Resolve can't start while Claude is working in the session. If a file changes while Claude resolves it, your version stays.
 
 ## Git hooks
 
@@ -302,8 +339,8 @@ Shortcuts work while the pane has the focus: click it, or press Ctrl+X then Tab 
 | `l` | Source Control when up to date, and its ⋯ menu | Pull |
 | `p` | The same, and beside a branch with no remote branch | Push, or Publish |
 | `m` | Source Control | The ⋯ menu |
-| `b` | A diff, a checkpoint, a Harness file, a pull request | Back |
-| `[` and `]` | A diff | Previous and next file |
+| `b` | A diff, a file with conflicts, a checkpoint, a Harness file, a pull request | Back |
+| `[` and `]` | A diff, a file with conflicts | Previous and next file |
 
 Enter in the message box commits on every one of them.
 
@@ -315,13 +352,14 @@ Enter in the message box commits on every one of them.
 - Undoing the last commit
 - Deleting a branch that holds commits no other branch has
 - Aborting a merge, cherry-pick, revert or rebase
+- Putting back the conflicts Claude resolved
 - Checking out, cherry-picking or reverting a commit on Graph
 - Running hook folders that a repository's `sc-pane.json` names
 - Copying a skill when it can't be linked
 
 ## What it doesn't do
 
-- **Conflicts:** there is no merge editor, and no button to continue a rebase or a series of picks. Resolve the files in your editor or with Claude, and continue in a terminal.
+- **Conflicts:** Claude can resolve them, but you can't edit one in the pane: use your editor for that. There is no button to continue a rebase or a series of picks; continue in a terminal.
 - **Staging:** whole files only, not lines.
 - **Diffs:** one column and read-only.
 - **Checkpoints:** files git ignores aren't saved, and there is no checkpoint of the conversation. Claude Code's `/rewind` can take that back.
